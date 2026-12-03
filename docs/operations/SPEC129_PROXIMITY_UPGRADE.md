@@ -1,9 +1,9 @@
 # Spec 129 — Proximity + Residency: upgrade runbook
 
-> **STATUS: BLOB BUILT AND VERIFIED — BLOCKED ON THE SUDO KEY. NOT DEPLOYED.**
-> Written 2026-12-03. The code is committed and pushed; the live chain still
-> reports **spec 128 / tx 5**. Do not describe 129 as live until
-> `state_getRuntimeVersion` returns it.
+> **STATUS: ✅ DEPLOYED 2026-12-03 — spec 129 / tx 6 live and verified.**
+> The chain reports 129, blocks advance across the upgrade, `Proximity` is
+> readable, and the passport-issuer residency path was proven end to end on the
+> live chain (see the verification table).
 >
 > Keep this header accurate. A runbook that reads as "done" while the chain is
 > one version behind is the exact drift `ECOSYSTEM_STATE.md` exists to catch.
@@ -13,64 +13,55 @@
 | | |
 |---|---|
 | Blob | `target/release/wbuild/belizechain-runtime/belizechain_runtime.compact.compressed.wasm` |
-| Size | **1,622,484 bytes** (live blob is 1,610,063) |
-| blake2b-256 | `98479a616b4020e247a11d6793666434c70c1b4d1338755ac8541e9299627c05` |
-| Built by | `./scripts/build-runtime-blob.sh testnet` in a clean `git worktree` at `13cae72`, sharing Ceiba's warm `target/` |
-| Epoch proof | throwaway chain reported **duration 300 slots**, 1 authority, `PASS` |
+| Size | **1,622,191 bytes** (previous live blob was 1,610,063) |
+| blake2b-256 | `4e65aa3abd9c54f591dc69107795cd5f6241ab3061bd5b7fbfa7f221258281b5` |
+| Built by | `./scripts/build-runtime-blob.sh testnet` in a clean `git worktree` at `c27f967`, sharing Ceiba's warm `target/` |
+| Epoch proof | throwaway chain reported **duration 300 slots**, 1 authority, `PASS`; post-upgrade live epoch also 300 |
 | Build time | 1m 39s (warm cache) |
 
-The blob is **ready**. Everything below the blocker is mechanical.
+This blob is what is **live on the chain**. The procedure below is kept as the
+record of how it was produced and verified.
 
-## ⛔ BLOCKER: the live sudo key is unknown
-
-`system.set_code` requires Root, and the only Root path on this chain is
-`sudo.sudo`. Measured 2026-12-03 from the public RPC:
+## ✅ Sudo key located (2026-12-03)
 
 | | |
 |---|---|
-| Live `Sudo.Key` | `r1WwqnjLgrD5i55vX1D4U5Q4fSoQBoUDCWampx58b51Pwd9ce` (`0xdc67b6bf…cab33`) |
-| `//Alice` | `0xd43593c7…a27d` — **not** the sudo key |
-| 2026-11-07 rotated key | `r1T7BYVAQEF6GVZ…` (`0x32967ce9…fb017`) — **also not** |
-| Secret material | **not on Ceiba** — `sudo-new.json` is absent from `/opt/belizechain/keys/` |
-| Not in | `generated_keys/*.json` (all three inventories), `/opt/belizechain/.env`, git history |
+| File | `/home/wicked/.belizechain-keys/sudo-2026-11-17.json` (local workstation, off-repo) |
+| Fields | `mnemonic`, `public_key_hex`, `ss58_1981`, `ss58_42` |
+| Recorded address | `r1WwqnjLgrD5i55vX1D4U5Q4fSoQBoUDCWampx58b51Pwd9ce` |
+| Verified | the mnemonic derives to `0xdc67b6bf…cab33` = live `Sudo.Key` |
 
-So the sudo key was rotated a **third** time at some point after 2026-11-07 and
-the secret was not preserved, or it lives somewhere not on this host. **The
-upgrade cannot be submitted until it is located.** Do not rotate sudo again to
-"fix" this — that needs the current sudo key in the first place, so it is not a
-workaround.
+**Key-handling policy (owner, 2026-12-03): sudo material stays local and off
+any repo.** It is `chmod`-scoped under the user's home and never copied into a
+checkout, a compose file, or an image.
 
-Recovery options, in order of preference:
+Two red herrings that cost time and will again:
 
-1. Find the key material where it was actually stored (password manager, offline
-   media, the operator who performed the rotation).
-2. If it is genuinely lost, the only remaining routes to Root are a re-genesis
-   or a chain spec that seats a known key as sudo — both destroy current state,
-   and the tracked `testnet-spec.json` pinning `//Alice` as `sudo.key` means a
-   re-genesis would restore the original exposure (see
-   `EMPTY_EPOCH_STALL_AND_REGENESIS_2026-09-29.md` §11). That is a decision for
-   the owner, not a fix to apply quietly.
+- `~/Documents/SUDO/SUDO BZ.txt` — a 12-word phrase, but it derives to
+  `r1SaBq6C…` (zero balance, nonce 0, never used). Not a chain key.
+- `infra/keystores/` — BABE/GRANDPA **session** keys. These sign blocks, not
+  extrinsics, so they can never satisfy `sudo`.
 
-### Second, related gap: `ResidencyOrigin` cannot be driven by the KYC flow
+Note the file uses **snake_case** (`public_key_hex`), not the
+`secretSeed`/`publicKey` keystore shape — a reader that guesses field names
+silently finds nothing, which is exactly how a present key looks absent.
 
-`ResidencyOrigin` is `TechnicalCouncilSuperMajority`, which on Chain D resolves
-to **Root/sudo** because no council motion can be passed (see
-`MAYA_ACADEMY_OPERATIONS.md` §3 — same reason `--via-sudo` is required there).
+## ✅ `ResidencyOrigin` fixed in the same release
 
-That does not match the intended product flow (residency collected during
-KYC/signup, awarded on passport scan). Setting residency per user through sudo
-means every citizen onboarding is a root action, which is the opposite of
-self-service and keeps sudo a load-bearing dependency.
+The first cut wired residency to `TechnicalCouncilSuperMajority`, which on this
+chain resolves to Root alone (no council motion can pass). That contradicted the
+product flow — residency is collected during KYC/signup, where a passport scan is
+the evidence — and would have made every citizen's residency a root action.
 
-The natural authoriser is the **passport issuer**: `pallet_belize_identity`
-already keeps a `PassportIssuers` allow-list and a `PassportAttestations` map,
-so a passport scan is already the moment citizenship evidence is in hand. A
-`ResidencyOrigin` that accepts "a seated passport issuer" would let the
-verification provider record residency in the same transaction as the
-attestation, with no sudo in the loop.
+`PassportIssuerOrRoot` now accepts a seated **passport issuer**, or Root. The
+passport issuer is the correct authority: a passport says both who someone is and
+what they are to Belize, and that allow-list already exists. Root is retained so
+governance can correct a determination with no provider seated — a determination
+that could never be undone would be worse than one that was wrong.
 
-**Not implemented** — changing who can grant residency is a legal-power decision,
-not a refactor. Raised here rather than decided.
+`SsnIssuers` and `BiometricIssuers` are deliberately excluded: those rungs prove
+identity, not nationality or residence.
+
 
 ## What 129 changes
 
@@ -145,10 +136,9 @@ PY
 
 ---
 
-## Deploy procedure
+## Deploy procedure (as executed)
 
-> **Step 1 is done** — the blob exists and is epoch-verified (table above).
-> Step 3 cannot run until the sudo key is located; see the blocker section.
+> All steps below completed on 2026-12-03.
 
 ```bash
 cd /home/wicked/Projects/Belizechain/belizechain
@@ -199,3 +189,39 @@ is correct in both blobs.
       `transfer_property` → `approve_transfer`
 - [ ] one tourism payment end-to-end: attest presence → `process_tourism_payment`
 - [ ] `ECOSYSTEM_STATE.md` updated from "repo 129 ≠ chain 128" to agreement
+
+---
+
+## Live verification (measured 2026-12-03, after the upgrade)
+
+| Check | Result |
+|---|---|
+| `state_getRuntimeVersion` | **spec 129, tx 6** |
+| Block production across the upgrade | advancing (834,032 → 834,035 in 14 s) |
+| `:code` matches submitted blob | yes, `4e65aa3a…81b5`, 1,622,191 bytes |
+| Epoch duration after upgrade | **300 slots** — unchanged |
+| `Proximity::NextNonce` readable | `0` (pallet live, no attestations yet) |
+| `Identity::ResidencyOf` entries | `0` — expected; land fails closed until determinations exist |
+| `set_residency` signed by the **passport issuer** | ✅ `ExtrinsicSuccess`; `ResidencyOf[issuer] = Citizen` |
+| `set_residency` signed by a funded **non-issuer** (`//Alice`) | ❌ `BadOrigin`; nothing written |
+
+The positive case is the point: residency can be recorded by the passport issuer
+with **no sudo**, which is the KYC/signup path the product needs. The negative
+case proves the authority is actually checked rather than assumed.
+
+Note `//Alice` holds ~1e9 planck (dust). Funding it was necessary only so the
+negative test failed on **origin** rather than on fees — a fee failure would have
+proved nothing.
+
+## Still open
+
+- **No residency determinations exist yet.** Land registration and transfers stay
+  blocked for every account until the KYC/signup flow starts calling
+  `set_residency`. That is the designed default, not a fault.
+- **No merchants are registered**, so `attest_presence` has no legitimate
+  `InPersonTap` witness yet, and tourism payments cannot consume presence. The
+  mesh-witness path needs at least one active Belizean-owned node (one exists on
+  the validator host, so this is testable once a node registers).
+- Benchmarks for `landledger` and `economy` have **not been regenerated**; the
+  committed weights under-charge the new presence/residency reads until
+  `scripts/bench_weights.sh` is run.

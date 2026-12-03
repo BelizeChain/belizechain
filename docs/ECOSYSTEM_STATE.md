@@ -41,10 +41,10 @@ value inline, so the next agent can see what moved.
 |---|---|
 | Chain name | **Jade** (Chain D) |
 | Genesis | `0xb2664568b41503c0661d576c08198ef3152b04ea76fee2c8a59216e88830b5ef` |
-| Runtime | **spec_version 128 live** · transaction 5. Deployed 2026-11-18 |
-| Repo vs chain | ⚠️ **repo 129 ≠ chain 128** (2026-12-03). The proximity/residency release is committed and pushed and its blob is built and epoch-verified (`98479a61…7c05`, 1,622,484 bytes), but it is **NOT deployed**: the live sudo key is unknown. See `docs/operations/SPEC129_PROXIMITY_UPGRADE.md`. Do not claim 129 is live until the chain reports it. |
+| Runtime | **spec_version 129 live** · transaction 6. Deployed 2026-12-03; repo and chain agree |
+| Repo vs chain | ✅ repo 129 = chain 129 (2026-12-03). `transaction_version` moved 5 → 6 with 129, so clients must re-read metadata. Blob `4e65aa3a…81b5`, 1,622,191 bytes. |
 | Head (2026-11-18 17:20) | **#616,401**, advancing |
-| Epoch | **duration 300 slots** — unchanged across the 117 → 121 → 122 → 123 → 124 → 126 → 127 → 128 upgrades |
+| Epoch | **duration 300 slots** — unchanged across the 117 → 121 → 122 → 123 → 124 → 126 → 127 → 128 → 129 upgrades |
 | Peers | 0 (`shouldHavePeers: false` — single node, expected) |
 | Repo agreement | repo 128 was chain 128 until 2026-12-03. Spec 129 (below) moves `transaction_version` 5 → 6, so clients must re-read metadata after that upgrade |
 
