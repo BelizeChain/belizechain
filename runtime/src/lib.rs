@@ -907,7 +907,41 @@ pub const VERSION: RuntimeVersion = RuntimeVersion {
     //   with 75 against a 50 cap, so both events announced 75 for a 50 payout and
     //   no client could detect it — the cap is a runtime constant absent from
     //   metadata. They now carry the minted amount.
-    spec_version: 128,
+    //
+    //   129: proof-of-presence, and land is closed to non-residents.
+    //
+    //   `pallet_belize_proximity` is added at index 40: a witness with standing
+    //   (a verified merchant for `InPersonTap`, an active Belizean-owned mesh
+    //   node for `MeshNode`) attests that an account was physically in Belize.
+    //   Attestations are TTL-capped, consumed single-use newest-first, and
+    //   sanctions are re-checked at consumption.
+    //
+    //   `identity::set_residency` (call index 20) is appended: residency lives in
+    //   a new `ResidencyOf` map, not on `IdentityRecord`, because appending a
+    //   field to that struct would leave every stored record one byte short and a
+    //   short SCALE decode makes the map read `None` — i.e. every identity would
+    //   appear deleted. A new map starts empty and needs no migration.
+    //
+    //   Land gates on it: `register_property`, `transfer_property` and
+    //   `approve_transfer` now require a Citizen or Resident counterparty, and a
+    //   transfer consumes an `InPersonTap` attestation. Tourism payments consume
+    //   presence of either method.
+    //
+    //   ⚠️ `ResidencyOf` starts EMPTY, so land writes fail closed for every
+    //   account until a determination is recorded. That is the intended default —
+    //   an unrecorded residency is an absence, not a permission — but it is a
+    //   behaviour change on a live chain: land registration and transfers stop
+    //   working until `set_residency` is called for the accounts that need it.
+    //
+    //   Also fixes `mesh`: `register_node` had no coordinate check at all and
+    //   `update_node_location` accepted the whole planet despite a comment
+    //   claiming Belize bounds. Both now use a shared Belize bounding box,
+    //   documented and tested as a prefilter rather than a border.
+    //
+    //   `transaction_version` moves because the extrinsic set grew (new pallet and
+    //   a new identity call). Every new call index was appended after the
+    //   previous maximum, so no existing index changes meaning.
+    spec_version: 129,
     impl_version: 1,
     apis: RUNTIME_API_VERSIONS,
     // Adding call indices to a live pallet is additive, but the version
@@ -931,7 +965,7 @@ pub const VERSION: RuntimeVersion = RuntimeVersion {
     //
     // Bumped to 5 for 128: `Community::attest_education_completion` (15) was
     // appended after the previous maximum (14).
-    transaction_version: 5,
+    transaction_version: 6,
     system_version: 1,
 };
 
