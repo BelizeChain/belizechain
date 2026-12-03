@@ -42,7 +42,7 @@ value inline, so the next agent can see what moved.
 | Chain name | **Jade** (Chain D) |
 | Genesis | `0xb2664568b41503c0661d576c08198ef3152b04ea76fee2c8a59216e88830b5ef` |
 | Runtime | **spec_version 128 live** · transaction 5. Deployed 2026-11-18 |
-| Repo vs chain | ⚠️ **repo 129 ≠ chain 128** (2026-12-03). The proximity/residency release is committed and pushed but **NOT deployed** — see `docs/operations/SPEC129_PROXIMITY_UPGRADE.md`. Do not claim 129 is live until the chain reports it. |
+| Repo vs chain | ⚠️ **repo 129 ≠ chain 128** (2026-12-03). The proximity/residency release is committed and pushed and its blob is built and epoch-verified (`98479a61…7c05`, 1,622,484 bytes), but it is **NOT deployed**: the live sudo key is unknown. See `docs/operations/SPEC129_PROXIMITY_UPGRADE.md`. Do not claim 129 is live until the chain reports it. |
 | Head (2026-11-18 17:20) | **#616,401**, advancing |
 | Epoch | **duration 300 slots** — unchanged across the 117 → 121 → 122 → 123 → 124 → 126 → 127 → 128 upgrades |
 | Peers | 0 (`shouldHavePeers: false` — single node, expected) |
