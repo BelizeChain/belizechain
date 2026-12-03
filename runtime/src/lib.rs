@@ -452,6 +452,39 @@ mod tests {
         });
     }
 
+    /// Residency must be recordable by the passport issuer, not only by Root.
+    ///
+    /// The product flow collects residency during KYC/signup, where a passport
+    /// scan is the evidence. If this origin regressed to sudo-only, onboarding
+    /// would still work for everything except residency — and the failure would
+    /// look like a land bug, not an origin bug.
+    #[test]
+    fn residency_origin_accepts_a_passport_issuer_and_root() {
+        use frame_support::traits::EnsureOrigin;
+
+        sp_io::TestExternalities::default().execute_with(|| {
+            let issuer: AccountId = AccountId::from([11u8; 32]);
+            let stranger: AccountId = AccountId::from([12u8; 32]);
+
+            pallet_belize_identity::PassportIssuers::<Runtime>::put(
+                frame_support::BoundedVec::truncate_from(vec![issuer.clone()]),
+            );
+
+            assert!(
+                PassportIssuerOrRoot::try_origin(RuntimeOrigin::signed(issuer.clone())).is_ok(),
+                "a seated passport issuer must be able to record residency"
+            );
+            assert!(
+                PassportIssuerOrRoot::try_origin(RuntimeOrigin::signed(stranger)).is_err(),
+                "an account that is not a passport issuer must not"
+            );
+            assert!(
+                PassportIssuerOrRoot::try_origin(RuntimeOrigin::root()).is_ok(),
+                "Root must stay accepted so governance can correct a determination"
+            );
+        });
+    }
+
     /// `CommunityKycProvider` is a thin forwarder over `Identity`, and the
     /// `BelizeKyc` trait *defaults* `residency` to `Unknown`. If the forward
     /// were dropped, land would still compile and every transfer would fail
@@ -926,6 +959,14 @@ pub const VERSION: RuntimeVersion = RuntimeVersion {
     //   `approve_transfer` now require a Citizen or Resident counterparty, and a
     //   transfer consumes an `InPersonTap` attestation. Tourism payments consume
     //   presence of either method.
+    //
+    //   `ResidencyOrigin` is `PassportIssuerOrRoot`: a seated passport issuer, or
+    //   Root. Residency is granted on passport evidence, so the authority that
+    //   already vouches for a passport can record what it implies, and KYC
+    //   onboarding does not need a root action per citizen. Root is retained so
+    //   governance can correct a determination when no provider is seated.
+    //   `SsnIssuers` and `BiometricIssuers` are deliberately not admitted:
+    //   those rungs prove identity, not nationality or residence.
     //
     //   ⚠️ `ResidencyOf` starts EMPTY, so land writes fail closed for every
     //   account until a determination is recorded. That is the intended default —
@@ -1903,6 +1944,46 @@ impl frame_support::traits::EnsureOrigin<RuntimeOrigin> for SignedTechnicalCounc
     }
 }
 
+/// A seated passport issuer, OR Root.
+///
+/// Residency is granted on passport evidence — that is the document that says
+/// both who someone is and what they are to Belize. The authority that already
+/// vouches for a passport is therefore the one that can record what it implies,
+/// so a verification provider can attest the passport and set residency in the
+/// same flow without a root action per citizen.
+///
+/// Root is kept deliberately: governance must be able to correct a wrong
+/// determination even if every provider is de-seated, and a determination that
+/// could never be undone would be worse than one that was wrong.
+///
+/// Deliberately **not** `SsnIssuers` or `BiometricIssuers`: those rungs prove
+/// identity, not nationality or residence, and admitting them would let an
+/// identity check silently grant land rights.
+pub struct PassportIssuerOrRoot;
+
+impl frame_support::traits::EnsureOrigin<RuntimeOrigin> for PassportIssuerOrRoot {
+    type Success = AccountId;
+
+    fn try_origin(origin: RuntimeOrigin) -> Result<Self::Success, RuntimeOrigin> {
+        match origin.clone().into() {
+            Ok(frame_system::RawOrigin::Root) => Ok(RootAccountSuccess::get()),
+            Ok(frame_system::RawOrigin::Signed(who)) => {
+                if pallet_belize_identity::PassportIssuers::<Runtime>::get().contains(&who) {
+                    Ok(who)
+                } else {
+                    Err(origin)
+                }
+            }
+            _ => Err(origin),
+        }
+    }
+
+    #[cfg(feature = "runtime-benchmarks")]
+    fn try_successful_origin() -> Result<RuntimeOrigin, ()> {
+        Ok(frame_system::RawOrigin::Root.into())
+    }
+}
+
 /// Any single *signed* member of TechnicalCouncil (low-risk admin operations), OR Root.
 pub type TechnicalCouncilMember = SignedTechnicalCouncilMember;
 
@@ -2075,12 +2156,11 @@ impl pallet_belize_identity::Config for Runtime {
     type Treasury = TreasuryAccount;
     /// EnsureRoot fallback is built into the TechnicalCouncilSuperMajority alias.
     type AdminOrigin = TechnicalCouncilSuperMajority;
-    // Residency sits with the other identity admin actions until a dedicated
-    // Immigration origin exists on-chain. Recorded alongside passport
-    // attestation in practice; deliberately not folded into the KYC ladder,
-    // because a fully-verified foreign investor is exactly the case land must
-    // refuse.
-    type ResidencyOrigin = TechnicalCouncilSuperMajority;
+    // Residency comes from passport evidence, so the seated passport issuer can
+    // record it — that is what makes KYC/signup onboarding possible without a
+    // root action per citizen. Root is still accepted so governance can correct
+    // a determination when no provider is seated.
+    type ResidencyOrigin = PassportIssuerOrRoot;
     type RevokeOrigin = TechnicalCouncilSuperMajority;
     type Oracle = IdentityOracleProvider;
     type MaxAccountsPerIdentity = ConstU32<5>;
