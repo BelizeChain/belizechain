@@ -121,6 +121,7 @@ impl pallet_belize_identity::Config for Test {
     type Treasury = TreasuryAccount;
     type AdminOrigin = EnsureRoot<Self::AccountId>;
     type RevokeOrigin = EnsureRoot<Self::AccountId>;
+    type ResidencyOrigin = EnsureRoot<Self::AccountId>;
     type Oracle = MockOracle;
     type MaxAccountsPerIdentity = MaxAccountsPerIdentity;
     type MaxNameLen = MaxNameLen;

@@ -825,7 +825,8 @@ fn add_board_member_invalid_role_fails() {
 /// the ladder's twelve seats are exactly the six districts' delegate allocation
 /// (3+2+1+2+2+2), so the Governor is designated after genesis instead.
 #[test]
-fn add_board_member_central_bank_governor_works() {    new_test_ext().execute_with(|| {
+fn add_board_member_central_bank_governor_works() {
+    new_test_ext().execute_with(|| {
         use crate::BoardRole;
         assert_ok!(BelizeGovernance::add_board_member(
             RuntimeOrigin::root(),
@@ -1026,7 +1027,10 @@ fn approver_cannot_redirect_to_a_different_account() {
             99u64
         ));
         assert_noop!(
-            BelizeGovernance::approve_monetary_authority(RuntimeOrigin::signed(central_bank), 100u64),
+            BelizeGovernance::approve_monetary_authority(
+                RuntimeOrigin::signed(central_bank),
+                100u64
+            ),
             Error::<Test>::MonetaryAuthorityMismatch
         );
         assert_eq!(
@@ -1042,7 +1046,10 @@ fn approving_with_no_proposal_fails() {
     new_test_ext().execute_with(|| {
         let (_fsc, central_bank) = seat_monetary_seats();
         assert_noop!(
-            BelizeGovernance::approve_monetary_authority(RuntimeOrigin::signed(central_bank), 99u64),
+            BelizeGovernance::approve_monetary_authority(
+                RuntimeOrigin::signed(central_bank),
+                99u64
+            ),
             Error::<Test>::NoPendingMonetaryAuthority
         );
     });
@@ -1058,7 +1065,9 @@ fn root_cannot_propose_or_approve() {
     new_test_ext().execute_with(|| {
         let (_fsc, _central_bank) = seat_monetary_seats();
 
-        assert!(BelizeGovernance::propose_monetary_authority(RuntimeOrigin::root(), 99u64).is_err());
+        assert!(
+            BelizeGovernance::propose_monetary_authority(RuntimeOrigin::root(), 99u64).is_err()
+        );
         assert!(
             BelizeGovernance::approve_monetary_authority(RuntimeOrigin::root(), 99u64).is_err()
         );
@@ -1083,7 +1092,10 @@ fn reproposing_replaces_the_pending_proposal() {
 
         // The superseded account must no longer be approvable...
         assert_noop!(
-            BelizeGovernance::approve_monetary_authority(RuntimeOrigin::signed(central_bank), 99u64),
+            BelizeGovernance::approve_monetary_authority(
+                RuntimeOrigin::signed(central_bank),
+                99u64
+            ),
             Error::<Test>::MonetaryAuthorityMismatch
         );
         // ...and the current one must be.

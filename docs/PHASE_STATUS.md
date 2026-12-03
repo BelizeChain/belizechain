@@ -12,9 +12,9 @@
 
 ---
 
-## Custom Pallet Roster (20 pallets, runtime indexes 20–39)
+## Custom Pallet Roster (20 pallets, runtime indexes 20–40)
 
-All 20 custom pallets are compiled into the runtime. The source of truth is
+All 21 custom pallets are compiled into the runtime. The source of truth is
 `runtime/src/lib.rs` `construct_runtime!` plus the `Cargo.toml` workspace
 members — not this table.
 
@@ -47,7 +47,7 @@ a dated record from 2026-09-03.
 | 39 | ZkAttestation | Identity | In the source at spec 122; verify-only until a trusted setup exists |
 
 `pallet_contracts` lives at index 13 and is a Substrate-standard pallet; it is
-**not** counted in the 20 custom pallets.
+**not** counted in the 21 custom pallets.
 
 > **"Verified on live testnet" means the pallet is dispatched and reachable, not that
 > anything has been recorded through it.** Re-measured on Chain D 2026-11-10:

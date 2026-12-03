@@ -119,6 +119,8 @@ mod benchmarks {
         T::seed_bench_kyc(&caller, 1);
         // ...and that the vendor is a verified merchant in this category.
         T::seed_bench_merchant(&vendor, category_id);
+        // ...and that the tourist has a presence attestation to spend.
+        T::seed_bench_presence(&caller);
         let amount: BalanceOf<T> = T::Currency::minimum_balance() * 100u32.into();
 
         #[extrinsic_call]

@@ -47,6 +47,8 @@ use frame_support::{
     BoundedVec, PalletId,
 };
 use frame_system::pallet_prelude::*;
+// Presence is consumed through the trait, so it must be in scope.
+use pallet_belize_proximity::PresenceProvider;
 use scale_info::TypeInfo;
 use sp_runtime::{
     traits::{Saturating, Zero},
@@ -218,6 +220,11 @@ pub mod pallet {
         #[cfg(feature = "runtime-benchmarks")]
         fn seed_bench_merchant(_account: &Self::AccountId, _category: u8) {}
 
+        /// Benchmark-only: give `account` a fresh presence attestation, which
+        /// `process_tourism_payment` consumes as a token.
+        #[cfg(feature = "runtime-benchmarks")]
+        fn seed_bench_presence(_account: &Self::AccountId) {}
+
         /// Maximum DALLA supply (501B DALLA with 12 decimals = 501_000_000_000 * 10^12)
         #[pallet::constant]
         type MaxSupply: Get<<Self::Currency as Currency<Self::AccountId>>::Balance>;
@@ -287,6 +294,19 @@ pub mod pallet {
             Self::AccountId,
             BlockNumberFor<Self>,
         >;
+
+        /// Proof-of-presence, so a tourism payment is a transaction that
+        /// physically happened in Belize rather than a discount claimed
+        /// remotely against a Belizean merchant.
+        type Presence: pallet_belize_proximity::PresenceProvider<
+            Self::AccountId,
+            BlockNumberFor<Self>,
+        >;
+
+        /// How fresh the tourist's presence must be at the moment of payment.
+        /// Short by design: this is a card-tap flow, not a visa.
+        #[pallet::constant]
+        type TourismPresenceMaxAge: Get<BlockNumberFor<Self>>;
     }
 
     /// Oracle provider trait for merchant verification only
@@ -532,6 +552,10 @@ pub mod pallet {
         TravelRuleEnhancedKycRequired,
         /// transfer_bbzd was called with sender == recipient.
         CannotTransferToSelf,
+        /// No fresh proof-of-presence for the tourist. The tourism incentive
+        /// applies to spending that happened in Belize; a tap is consumed per
+        /// payment.
+        TourismPresenceRequired,
     }
 
     #[pallet::event]
@@ -976,6 +1000,15 @@ pub mod pallet {
                 T::Oracle::is_merchant_verified(&vendor, category_id),
                 Error::<T>::MerchantNotVerified
             );
+
+            // The incentive is for tourist spending *in Belize*. Without this,
+            // any account could pay a Belizean merchant from anywhere and claim
+            // the tourism discount, which the treasury funds. Checked after the
+            // merchant is verified so a bogus vendor cannot burn the tourist's
+            // one-shot attestation; either method is accepted here — a beach
+            // bar with a mesh node is as legitimate a witness as a card tap.
+            T::Presence::consume_presence(&tourist, None, T::TourismPresenceMaxAge::get())
+                .map_err(|_| Error::<T>::TourismPresenceRequired)?;
 
             // Convert category_id to TourismCategory for incentive calculation
             // Map Oracle categories to Economy categories

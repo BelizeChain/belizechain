@@ -20,6 +20,7 @@ frame-benchmarking = { workspace = true, default-features = false, optional = tr
 
 # Cross-pallet: structuring detection (COMP-CRIT-2)
 pallet-belize-compliance = { path = "../compliance", default-features = false }
+pallet-belize-proximity = { path = "../proximity", default-features = false }
 
 [dev-dependencies]
 pallet-balances = { workspace = true, default-features = true }
@@ -38,6 +39,7 @@ std = [
     "sp-core/std",
     "frame-benchmarking?/std",
     "pallet-belize-compliance/std",
+    "pallet-belize-proximity/std",
 ]
 try-runtime = [
     "frame-support/try-runtime",

@@ -422,6 +422,7 @@ mod tests {
             assert_storage_version!(BelizeModeration);
             assert_storage_version!(StorageProof);
             assert_storage_version!(ZkAttestation);
+            assert_storage_version!(Proximity);
 
             // A pending migration is the expected state on a fresh chain; running
             // the coordinator must close every gap.
@@ -447,6 +448,40 @@ mod tests {
             assert_migration_closed_the_gap!(BelizeModeration);
             assert_migration_closed_the_gap!(StorageProof);
             assert_migration_closed_the_gap!(ZkAttestation);
+            assert_migration_closed_the_gap!(Proximity);
+        });
+    }
+
+    /// `CommunityKycProvider` is a thin forwarder over `Identity`, and the
+    /// `BelizeKyc` trait *defaults* `residency` to `Unknown`. If the forward
+    /// were dropped, land would still compile and every transfer would fail
+    /// closed on the live chain — indistinguishable from "nobody is a
+    /// Belizean". This asserts the forward reads real storage.
+    #[test]
+    fn community_kyc_provider_forwards_residency() {
+        use pallet_belize_identity::{BelizeKyc, Residency, ResidencyOf};
+
+        sp_io::TestExternalities::default().execute_with(|| {
+            let who: AccountId = AccountId::from([7u8; 32]);
+
+            assert_eq!(
+                CommunityKycProvider::residency(&who),
+                Residency::Unknown,
+                "an unrecorded residency must read as Unknown, not a permission"
+            );
+
+            ResidencyOf::<Runtime>::insert(&who, Residency::Citizen);
+            assert_eq!(
+                CommunityKycProvider::residency(&who),
+                Residency::Citizen,
+                "the provider must forward to identity storage, not the trait default"
+            );
+
+            ResidencyOf::<Runtime>::insert(&who, Residency::NonResident);
+            assert_eq!(
+                CommunityKycProvider::residency(&who),
+                Residency::NonResident
+            );
         });
     }
 }
@@ -1980,6 +2015,11 @@ impl pallet_belize_economy::Config for Runtime {
     fn seed_bench_merchant(account: &AccountId, category: u8) {
         bench_seed_merchant(account, category);
     }
+
+    #[cfg(feature = "runtime-benchmarks")]
+    fn seed_bench_presence(account: &AccountId) {
+        bench_seed_presence(account);
+    }
     // Phase 2C — progressive public-goods routing
     type PublicGoodsTreasury = PublicGoodsTreasuryAccount;
     type PublicGoodsRoutingPercent = PublicGoodsRoutingPercent;
@@ -1990,6 +2030,9 @@ impl pallet_belize_economy::Config for Runtime {
     type TravelRuleThreshold = ConstU128<{ 100 * DOLLARS }>;
     // COMP-CRIT-2: Wire structuring detection via compliance pallet
     type ComplianceReporter = pallet_belize_compliance::Pallet<Runtime>;
+    // The incentive applies to spending that physically happened in Belize.
+    type Presence = Proximity;
+    type TourismPresenceMaxAge = TourismPresenceMaxAge;
 }
 
 impl pallet_belize_identity::Config for Runtime {
@@ -1998,6 +2041,12 @@ impl pallet_belize_identity::Config for Runtime {
     type Treasury = TreasuryAccount;
     /// EnsureRoot fallback is built into the TechnicalCouncilSuperMajority alias.
     type AdminOrigin = TechnicalCouncilSuperMajority;
+    // Residency sits with the other identity admin actions until a dedicated
+    // Immigration origin exists on-chain. Recorded alongside passport
+    // attestation in practice; deliberately not folded into the KYC ladder,
+    // because a fully-verified foreign investor is exactly the case land must
+    // refuse.
+    type ResidencyOrigin = TechnicalCouncilSuperMajority;
     type RevokeOrigin = TechnicalCouncilSuperMajority;
     type Oracle = IdentityOracleProvider;
     type MaxAccountsPerIdentity = ConstU32<5>;
@@ -2239,6 +2288,8 @@ impl pallet_belize_landledger::Config for Runtime {
     type SurveyorOrigin = TechnicalCouncilMember;
     type EnvironmentalOrigin = GovernanceCouncilMajority;
     type Oracle = LandLedgerOracleProvider;
+    type Presence = Proximity;
+    type TransferPresenceMaxAge = TransferPresenceMaxAge;
     type RegistrationDeposit = ConstU128<{ 100 * DOLLARS }>; // 100 DALLA
     type TransferTaxRate = ConstU32<10>; // 0.1%
     type MaxDescriptionLength = ConstU32<256>;
@@ -2249,6 +2300,19 @@ impl pallet_belize_landledger::Config for Runtime {
     #[cfg(feature = "runtime-benchmarks")]
     fn seed_bench_kyc(account: &AccountId, level: u8) {
         bench_seed_kyc(account, level);
+    }
+
+    #[cfg(feature = "runtime-benchmarks")]
+    fn seed_bench_belizean(account: &AccountId) {
+        pallet_belize_identity::ResidencyOf::<Runtime>::insert(
+            account,
+            pallet_belize_identity::Residency::Citizen,
+        );
+    }
+
+    #[cfg(feature = "runtime-benchmarks")]
+    fn seed_bench_presence(account: &AccountId) {
+        bench_seed_presence(account);
     }
 }
 
@@ -2394,6 +2458,19 @@ parameter_types! {
 
     /// Subjects need KYC level 1, matching the bBZD transfer floor.
     pub const ProximityMinSubjectKyc: u8 = 1;
+
+    /// How fresh a tourist's presence must be to claim the tourism incentive.
+    ///
+    /// Ten minutes: this is a counter transaction. A longer window would let one
+    /// tap subsidise an afternoon of payments from elsewhere.
+    pub const TourismPresenceMaxAge: BlockNumber = 10 * MINUTES;
+
+    /// How fresh a land transfer's presence must be.
+    ///
+    /// The same session as the registry visit. Kept equal to the witness TTL ceiling
+    /// rather than longer, because an attestation cannot outlive the window the
+    /// witness was allowed to grant anyway.
+    pub const TransferPresenceMaxAge: BlockNumber = ProximityMaxAttestationTtl::get();
 }
 
 /// Merchants that may witness an in-person tap.
@@ -2874,6 +2951,33 @@ fn bench_seed_kyc(account: &AccountId, level: u8) {
 /// which reads `Oracle::MerchantCategories`. Without this the benchmark cannot
 /// reach the code under test at all.
 #[cfg(feature = "runtime-benchmarks")]
+/// Give `subject` one fresh in-person presence attestation, witnessed by a
+/// merchant seeded for the purpose.
+///
+/// Goes through the real `attest_presence` extrinsic rather than writing the
+/// proximity maps directly: the storage shape (a nonce list plus a double map)
+/// is exactly the kind of thing a hand-rolled seed gets subtly wrong, and a
+/// benchmark that seeds impossible state measures nothing.
+#[cfg(feature = "runtime-benchmarks")]
+fn bench_seed_presence(subject: &AccountId) {
+    use pallet_belize_proximity::PresenceMethod;
+    use sp_runtime::traits::AccountIdConversion;
+
+    let witness: AccountId = frame_support::PalletId(*b"bz/witns").into_account_truncating();
+    bench_seed_kyc(&witness, 2);
+    bench_seed_merchant(&witness, 0);
+    bench_seed_kyc(subject, 1);
+
+    let _ = Proximity::attest_presence(
+        RuntimeOrigin::signed(witness),
+        subject.clone(),
+        PresenceMethod::InPersonTap,
+        pallet_belize_mesh::types::BelizeDistrict::Belize,
+        1u32.into(),
+    );
+}
+
+#[cfg(feature = "runtime-benchmarks")]
 fn bench_seed_merchant(account: &AccountId, category: u8) {
     use pallet_belize_oracle::types::{MerchantCategory, MerchantInfo, MAX_CERT_LEN};
     let now = System::block_number();
@@ -2966,6 +3070,12 @@ impl pallet_belize_identity::BelizeKyc<AccountId, BlockNumber> for CommunityKycP
         <Identity as pallet_belize_identity::BelizeKyc<AccountId, BlockNumber>>::is_kyc_verified_or_grace(
             who, level, now,
         )
+    }
+
+    /// Forwarded deliberately: the trait's default is `Unknown`, so omitting
+    /// this would make every land transfer fail closed while looking wired up.
+    fn residency(who: &AccountId) -> pallet_belize_identity::Residency {
+        <Identity as pallet_belize_identity::BelizeKyc<AccountId, BlockNumber>>::residency(who)
     }
 }
 

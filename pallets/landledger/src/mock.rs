@@ -115,6 +115,9 @@ impl pallet_belize_landledger::LandLedgerOracleProvider<u64> for MockOracle {
             100 => Some(1),
             // Account 666: Sanctioned but has Level 2 (to test sanction check)
             666 => Some(2),
+            // Account 300: full KYC but explicitly a non-resident, so the
+            // residency gate can be shown to be independent of KYC.
+            300 => Some(3),
             // Others: No KYC
             _ => None,
         }
@@ -134,6 +137,18 @@ std::thread_local! {
     /// `T::AccountId`.
     static BENCHMARK_KYC: std::cell::RefCell<std::collections::BTreeSet<std::vec::Vec<u8>>> =
         const { std::cell::RefCell::new(std::collections::BTreeSet::new()) };
+
+    /// Residency determinations for this test thread, keyed by SCALE-encoded
+    /// account so the same helper serves pallet tests (`u64`) and benchmarks
+    /// (`T::AccountId`). Absent = `Unknown`, which denies — the same
+    /// fail-closed default the pallet uses.
+    static RESIDENCY: std::cell::RefCell<std::collections::BTreeMap<std::vec::Vec<u8>, pallet_belize_identity::Residency>> =
+        const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
+
+    /// Remaining in-person taps per account. A count, not a flag, because
+    /// presence is consumed: two transfers need two taps.
+    static TAPS: std::cell::RefCell<std::collections::BTreeMap<std::vec::Vec<u8>, u32>> =
+        const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
 }
 
 /// Whether `account` was granted benchmark KYC on this thread.
@@ -166,6 +181,94 @@ impl pallet_belize_identity::BelizeKyc<u64, u64> for MockKyc {
         };
         MockOracle::get_kyc_level(who).is_some_and(|l| l >= required)
     }
+
+    fn residency(who: &u64) -> pallet_belize_identity::Residency {
+        residency_of(who)
+    }
+}
+
+/// Record a residency determination for the rest of this test thread.
+pub fn set_residency<A: sp_runtime::codec::Encode>(
+    account: &A,
+    residency: pallet_belize_identity::Residency,
+) {
+    RESIDENCY.with(|map| {
+        map.borrow_mut()
+            .insert(sp_runtime::codec::Encode::encode(account), residency);
+    });
+}
+
+fn residency_of<A: sp_runtime::codec::Encode>(account: &A) -> pallet_belize_identity::Residency {
+    let key = sp_runtime::codec::Encode::encode(account);
+    RESIDENCY.with(|map| map.borrow().get(&key).copied().unwrap_or_default())
+}
+
+/// Drop any remaining in-person taps for `account`.
+pub fn clear_taps<A: sp_runtime::codec::Encode>(account: &A) {
+    let key = sp_runtime::codec::Encode::encode(account);
+    TAPS.with(|map| {
+        map.borrow_mut().remove(&key);
+    });
+}
+
+/// Give `account` `count` in-person taps for the rest of this test thread.
+pub fn grant_taps<A: sp_runtime::codec::Encode>(account: &A, count: u32) {
+    let key = sp_runtime::codec::Encode::encode(account);
+    TAPS.with(|map| {
+        *map.borrow_mut().entry(key).or_insert(0) += count;
+    });
+}
+
+/// Mock presence provider.
+///
+/// Deliberately narrow: it models only the in-person tap and ignores `max_age`.
+/// Age and expiry are enforced by the real pallet and covered by its own tests;
+/// duplicating that here would test the mock, not the pallet.
+pub struct MockPresence;
+impl pallet_belize_proximity::PresenceProvider<u64, u64> for MockPresence {
+    fn consume_presence(
+        subject: &u64,
+        required: Option<pallet_belize_proximity::PresenceMethod>,
+        _max_age: u64,
+    ) -> Result<pallet_belize_proximity::PresenceMethod, pallet_belize_proximity::PresenceError>
+    {
+        use pallet_belize_proximity::{PresenceError, PresenceMethod};
+
+        if required.is_some_and(|method| method != PresenceMethod::InPersonTap) {
+            return Err(PresenceError::NoValidAttestation);
+        }
+
+        let key = sp_runtime::codec::Encode::encode(subject);
+        let remaining = TAPS.with(|map| {
+            let mut map = map.borrow_mut();
+            match map.get_mut(&key) {
+                Some(count) if *count > 0 => {
+                    *count -= 1;
+                    true
+                }
+                _ => false,
+            }
+        });
+
+        if remaining {
+            Ok(PresenceMethod::InPersonTap)
+        } else {
+            Err(PresenceError::NoValidAttestation)
+        }
+    }
+
+    fn has_presence(
+        subject: &u64,
+        required: Option<pallet_belize_proximity::PresenceMethod>,
+    ) -> bool {
+        if required
+            .is_some_and(|method| method != pallet_belize_proximity::PresenceMethod::InPersonTap)
+        {
+            return false;
+        }
+        let key = sp_runtime::codec::Encode::encode(subject);
+        TAPS.with(|map| map.borrow().get(&key).is_some_and(|count| *count > 0))
+    }
 }
 
 impl pallet_belize_landledger::Config for Test {
@@ -175,6 +278,8 @@ impl pallet_belize_landledger::Config for Test {
     type SurveyorOrigin = frame_system::EnsureRoot<u64>;
     type EnvironmentalOrigin = frame_system::EnsureRoot<u64>;
     type Oracle = MockOracle;
+    type Presence = MockPresence;
+    type TransferPresenceMaxAge = ConstU64<30>;
     type RegistrationDeposit = RegistrationDeposit;
     type TransferTaxRate = TransferTaxRate;
     type MaxDescriptionLength = MaxDescriptionLength;
@@ -192,6 +297,7 @@ pub const NO_KYC: u64 = 200; // No KYC
 pub const LOW_KYC: u64 = 100; // Level 1 KYC (insufficient)
 pub const SANCTIONED: u64 = 666; // Sanctioned account
 pub const GOVERNMENT: u64 = 1000; // Government account for administrative functions
+pub const FOREIGNER: u64 = 300; // Full KYC, explicitly not a Belizean resident
 
 // Helper function to create test title number
 pub fn test_title(n: u32) -> Vec<u8> {
@@ -236,6 +342,18 @@ pub fn new_test_ext() -> sp_io::TestExternalities {
     let mut ext = sp_io::TestExternalities::new(t);
     ext.execute_with(|| {
         System::set_block_number(1);
+
+        // Baseline for the fixtures the suite already had: the actors who
+        // appear as land owners or buyers are Belizean and were tapped in.
+        // `FOREIGNER`, `NO_KYC`, `LOW_KYC` and `SANCTIONED` are deliberately
+        // left un-granted so the residency and presence gates can be shown to
+        // refuse them.
+        for account in [ALICE, BOB, CHARLIE, EVE, FERDIE] {
+            set_residency(&account, pallet_belize_identity::Residency::Citizen);
+            grant_taps(&account, 10);
+        }
+        set_residency(&FOREIGNER, pallet_belize_identity::Residency::NonResident);
+        grant_taps(&FOREIGNER, 10);
     });
     ext
 }

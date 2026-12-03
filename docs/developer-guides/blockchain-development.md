@@ -27,7 +27,7 @@ BelizeChain uses **Polkadot SDK stable2609**:
                │
 ┌──────────────▼──────────────────────┐
 │   Runtime (WASM + Native)           │
-│   - 20 Belize-specific pallets      │
+│   - 21 Belize-specific pallets      │
 │   - 14 Standard Pallets             │
 │   - Consensus (BABE + GRANDPA)       │
 └─────────────────────────────────────┘

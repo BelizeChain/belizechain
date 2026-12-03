@@ -75,6 +75,13 @@ pub mod pallet {
         /// Origin that can revoke/suspend attributes (governance or councils)
         type RevokeOrigin: EnsureOrigin<Self::RuntimeOrigin>;
 
+        /// Origin that records residency determinations.
+        ///
+        /// Separate from `AdminOrigin` so it can be handed to an immigration
+        /// authority later without touching this pallet or re-granting every
+        /// other admin power.
+        type ResidencyOrigin: EnsureOrigin<Self::RuntimeOrigin>;
+
         /// Oracle provider for external KYC data verification
         type Oracle: IdentityOracleProvider<Self::AccountId>;
 
@@ -169,6 +176,52 @@ pub mod pallet {
         Revoked,
     }
 
+    /// Whether an account may hold interests that Belize reserves for its own
+    /// people — land titles above all.
+    ///
+    /// Deliberately *not* part of the KYC ladder. KYC answers "how sure are we
+    /// that this is who they say they are"; residency answers "may this person
+    /// hold this at all". A fully-KYC'd foreign investor is `L3` **and**
+    /// `NonResident`, and land correctly refuses them.
+    ///
+    /// `Unknown` is the default and every gate must treat it as a denial: an
+    /// unrecorded residency is not a permission, it is an absence.
+    #[derive(
+        Encode,
+        Decode,
+        DecodeWithMemTracking,
+        Clone,
+        Copy,
+        PartialEq,
+        Eq,
+        Debug,
+        TypeInfo,
+        MaxEncodedLen,
+        Default,
+    )]
+    pub enum Residency {
+        /// No determination recorded yet. Denies every residency-gated action.
+        #[default]
+        Unknown,
+        /// Belizean citizen, by birth, descent or naturalisation.
+        Citizen,
+        /// Lawful permanent resident — a non-citizen domiciled in Belize.
+        Resident,
+        /// Everyone else, recorded explicitly so a refusal is auditable
+        /// rather than indistinguishable from a missing record.
+        NonResident,
+    }
+
+    impl Residency {
+        /// Whether this residency permits holding Belizean land.
+        ///
+        /// Citizens and permanent residents may; `NonResident` and `Unknown`
+        /// may not.
+        pub fn permits_land_holding(self) -> bool {
+            matches!(self, Self::Citizen | Self::Resident)
+        }
+    }
+
     /// KYC levels
     #[derive(Encode, Decode, Clone, Copy, PartialEq, Eq, Debug, TypeInfo, MaxEncodedLen)]
     pub enum KycLevel {
@@ -259,6 +312,18 @@ pub mod pallet {
     #[pallet::getter(fn identities)]
     /// IdentityId to record
     pub type Identities<T: Config> = StorageMap<_, Blake2_128Concat, IdentityId, IdentityRecord<T>>;
+
+    /// Residency determination per account.
+    ///
+    /// A new map rather than a field on `IdentityRecord` on purpose: appending a
+    /// field to `IdentityRecord` would leave every stored record one byte short,
+    /// and a short SCALE decode does not error loudly — it makes the map read
+    /// `None`, which would look like *every identity had been deleted*. A new
+    /// map starts empty and needs no migration, and absence correctly means
+    /// `Unknown`.
+    #[pallet::storage]
+    #[pallet::getter(fn residency_of)]
+    pub type ResidencyOf<T: Config> = StorageMap<_, Blake2_128Concat, T::AccountId, Residency>;
 
     // Attribute attestations per identity
     #[pallet::storage]
@@ -567,6 +632,11 @@ pub mod pallet {
         IssuerBondAmountUpdated {
             amount: BalanceOf<T>,
         },
+        /// Residency determination recorded or changed
+        ResidencySet {
+            account: T::AccountId,
+            residency: Residency,
+        },
     }
 
     #[pallet::error]
@@ -599,6 +669,10 @@ pub mod pallet {
         CannotWithdrawWhileAuthorized,
         /// Provided salt is fewer than 32 bytes; minimum entropy not met.
         SaltTooShort,
+        /// `Residency::Unknown` cannot be written: absence already means it, and
+        /// accepting it would let a caller erase a determination to dodge an
+        /// audit trail.
+        ResidencyCannotBeUnknown,
     }
 
     impl<T: Config> Pallet<T> {
@@ -967,6 +1041,40 @@ pub mod pallet {
             } else {
                 Self::deposit_event(Event::Resumed);
             }
+            Ok(())
+        }
+
+        /// Admin: record whether `account` is a Belizean citizen, a permanent
+        /// resident, or neither.
+        ///
+        /// Residency is what gates holding Belizean land; KYC level cannot
+        /// stand in for it, because a fully-verified foreign investor is still
+        /// not entitled to hold land. Recorded alongside passport attestation
+        /// in practice, but kept as its own call so a determination can be
+        /// corrected or revoked without touching the attestation — which is
+        /// hash-only and cannot carry a plaintext status.
+        ///
+        /// `Residency::Unknown` is rejected: absence of a record already means
+        /// unknown, so writing it could only serve to erase an audit trail.
+        ///
+        /// Weights: one read + one write, the same shape as `set_pause`,
+        /// whose weight is used here rather than inventing an unbenchmarked
+        /// figure.
+        #[pallet::call_index(20)]
+        #[pallet::weight(T::WeightInfo::set_pause())]
+        pub fn set_residency(
+            origin: OriginFor<T>,
+            account: T::AccountId,
+            residency: Residency,
+        ) -> DispatchResult {
+            T::ResidencyOrigin::ensure_origin(origin)?;
+            ensure!(
+                residency != Residency::Unknown,
+                Error::<T>::ResidencyCannotBeUnknown
+            );
+
+            ResidencyOf::<T>::insert(&account, residency);
+            Self::deposit_event(Event::ResidencySet { account, residency });
             Ok(())
         }
 
@@ -1366,6 +1474,16 @@ pub mod pallet {
     // Helper trait for KYC checks to be used by other pallets (e.g., Compliance, DEX)
     pub trait BelizeKyc<AccountId, BlockNumber> {
         fn is_kyc_verified(who: &AccountId, level: KycLevel, now: BlockNumber) -> bool;
+
+        /// Residency determination for `who`.
+        ///
+        /// Defaults to `Unknown` — an implementor that has not thought about
+        /// residency therefore *denies* residency-gated actions instead of
+        /// silently permitting them.
+        fn residency(who: &AccountId) -> Residency {
+            let _ = who;
+            Residency::Unknown
+        }
         /// Grace-aware KYC check: returns true for both Valid and Grace states.
         /// Consumer pallets that tolerate a grace period should call this instead
         /// of `is_kyc_verified` to avoid hard-rejecting users during attestation renewal.
@@ -1435,6 +1553,10 @@ pub mod pallet {
                 Self::kyc_state(who, level, now),
                 KycState::Valid | KycState::Grace
             )
+        }
+
+        fn residency(who: &T::AccountId) -> Residency {
+            ResidencyOf::<T>::get(who).unwrap_or_default()
         }
     }
 

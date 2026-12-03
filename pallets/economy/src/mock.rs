@@ -145,6 +145,69 @@ thread_local! {
         const { std::cell::RefCell::new(std::collections::BTreeSet::new()) };
 }
 
+thread_local! {
+    /// Remaining presence attestations per account. A count, not a flag,
+    /// because presence is consumed: two payments need two attestations.
+    static PRESENCE: std::cell::RefCell<std::collections::BTreeMap<u64, u32>> =
+        const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
+}
+
+/// Give `account` `count` presence attestations for the current test.
+pub fn grant_presence(account: u64, count: u32) {
+    PRESENCE.with(|map| {
+        *map.borrow_mut().entry(account).or_insert(0) += count;
+    });
+}
+
+/// Drop any remaining presence for `account` — used to prove the gate refuses.
+pub fn clear_presence(account: u64) {
+    PRESENCE.with(|map| {
+        map.borrow_mut().remove(&account);
+    });
+}
+
+/// Mock presence provider.
+///
+/// Models a generic in-person attestation and ignores `max_age`; age bounds are
+/// enforced by the real pallet and covered by its own tests. The method the
+/// tourist presented is echoed back so a consumer that narrows the method would
+/// see the right value.
+pub struct MockPresence;
+impl pallet_belize_proximity::PresenceProvider<u64, u64> for MockPresence {
+    fn consume_presence(
+        subject: &u64,
+        required: Option<pallet_belize_proximity::PresenceMethod>,
+        _max_age: u64,
+    ) -> Result<pallet_belize_proximity::PresenceMethod, pallet_belize_proximity::PresenceError>
+    {
+        use pallet_belize_proximity::{PresenceError, PresenceMethod};
+
+        let spent = PRESENCE.with(|map| {
+            let mut map = map.borrow_mut();
+            match map.get_mut(subject) {
+                Some(count) if *count > 0 => {
+                    *count -= 1;
+                    true
+                }
+                _ => false,
+            }
+        });
+
+        if spent {
+            Ok(required.unwrap_or(PresenceMethod::InPersonTap))
+        } else {
+            Err(PresenceError::NoValidAttestation)
+        }
+    }
+
+    fn has_presence(
+        subject: &u64,
+        _required: Option<pallet_belize_proximity::PresenceMethod>,
+    ) -> bool {
+        PRESENCE.with(|map| map.borrow().get(subject).is_some_and(|count| *count > 0))
+    }
+}
+
 /// Drive `account`'s KYC level to exactly `level` for the current test.
 pub fn set_kyc_level(account: u64, level: u8) {
     KYC_LEVELS.with(|levels| {
@@ -164,6 +227,7 @@ pub fn sanction(account: u64) {
 fn reset_oracle_overrides() {
     KYC_LEVELS.with(|levels| levels.borrow_mut().clear());
     SANCTIONED.with(|set| set.borrow_mut().clear());
+    PRESENCE.with(|map| map.borrow_mut().clear());
 }
 
 impl pallet_economy::Config for Test {
@@ -186,11 +250,27 @@ impl pallet_economy::Config for Test {
     type WellbeingFundPercent = WellbeingPercent;
     type TravelRuleThreshold = ConstU128<100_000_000_000>; // 100 DALLA
     type ComplianceReporter = (); // No-op in tests
+    type Presence = MockPresence;
+    type TourismPresenceMaxAge = ConstU64<10>;
+
+    // Benchmark bodies run against this mock in tests, so the presence seed
+    // must be real here too — a no-op would leave the gate failing and the
+    // benchmark measuring nothing.
+    #[cfg(feature = "runtime-benchmarks")]
+    fn seed_bench_presence(account: &u64) {
+        grant_presence(*account, 1);
+    }
 }
 
 // Build genesis storage according to the mock runtime.
 pub fn new_test_ext() -> sp_io::TestExternalities {
     reset_oracle_overrides();
+
+    // The tourism fixtures send account 2 as the tourist, so presence is
+    // granted by default here and the tests below exercise payment logic
+    // rather than the gate. The gate itself is proven by
+    // `a_tourism_payment_without_presence_is_refused`, which clears it.
+    grant_presence(2, 10);
 
     let mut t = frame_system::GenesisConfig::<Test>::default()
         .build_storage()

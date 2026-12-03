@@ -2422,3 +2422,137 @@ fn reject_transfer_requires_government_origin() {
         assert!(LandLedger::pending_transfers(0).is_some());
     });
 }
+
+// ============================================================================
+// Residency + presence: land is for Belizeans, transferred in Belize
+// ============================================================================
+
+/// A buyer with the highest possible KYC is still refused if they are not a
+/// Belizean citizen or permanent resident. This is the case the residency gate
+/// exists for: KYC proves identity, never entitlement.
+#[test]
+fn a_fully_kyc_verified_non_resident_cannot_take_title() {
+    new_test_ext().execute_with(|| {
+        seed_transferable_property();
+
+        assert_noop!(
+            LandLedger::transfer_property(RuntimeOrigin::signed(ALICE), 1, FOREIGNER, 500_000, 0),
+            Error::<Test>::BuyerNotBelizean
+        );
+    });
+}
+
+/// `Unknown` is not permission — an account whose residency was never
+/// determined is refused exactly like a known non-resident.
+#[test]
+fn an_undetermined_residency_is_refused() {
+    new_test_ext().execute_with(|| {
+        seed_transferable_property();
+        set_residency(&EVE, pallet_belize_identity::Residency::Unknown);
+
+        assert_noop!(
+            LandLedger::transfer_property(RuntimeOrigin::signed(ALICE), 1, EVE, 500_000, 0),
+            Error::<Test>::BuyerNotBelizean
+        );
+    });
+}
+
+/// A permanent resident may hold land — the gate admits Citizens *and*
+/// Residents, not only Citizens.
+#[test]
+fn a_permanent_resident_can_take_title() {
+    new_test_ext().execute_with(|| {
+        seed_transferable_property();
+        set_residency(&EVE, pallet_belize_identity::Residency::Resident);
+
+        transfer_and_approve(RuntimeOrigin::signed(ALICE), 1, EVE, 500_000, 0);
+
+        assert_eq!(LandLedger::properties(1).unwrap().owner, EVE);
+    });
+}
+
+/// The initiating party must be physically in Belize. A key held abroad can
+/// move money, but it cannot file a land transfer.
+#[test]
+fn a_transfer_needs_in_person_presence() {
+    new_test_ext().execute_with(|| {
+        seed_transferable_property();
+        clear_taps(&ALICE);
+
+        assert_noop!(
+            LandLedger::transfer_property(RuntimeOrigin::signed(ALICE), 1, EVE, 500_000, 0),
+            Error::<Test>::TransferRequiresPresence
+        );
+    });
+}
+
+/// Presence is a token, not a subscription: one tap authorises one transfer.
+#[test]
+fn one_tap_authorises_exactly_one_transfer() {
+    new_test_ext().execute_with(|| {
+        seed_transferable_property();
+        clear_taps(&ALICE);
+        grant_taps(&ALICE, 1);
+
+        assert_ok!(LandLedger::transfer_property(
+            RuntimeOrigin::signed(ALICE),
+            1,
+            EVE,
+            500_000,
+            0
+        ));
+
+        assert_noop!(
+            LandLedger::transfer_property(RuntimeOrigin::signed(ALICE), 1, FERDIE, 500_000, 0),
+            Error::<Test>::TransferRequiresPresence
+        );
+    });
+}
+
+/// Residency is re-checked when title actually moves. A determination revoked
+/// while the transfer sat in the approval queue must stop it: approving would
+/// otherwise hand land to someone already found ineligible.
+#[test]
+fn approval_rechecks_residency() {
+    new_test_ext().execute_with(|| {
+        seed_transferable_property();
+
+        assert_ok!(LandLedger::transfer_property(
+            RuntimeOrigin::signed(ALICE),
+            1,
+            EVE,
+            500_000,
+            0
+        ));
+
+        set_residency(&EVE, pallet_belize_identity::Residency::NonResident);
+
+        let transfer_id = LandLedger::next_transfer_id().saturating_sub(1);
+        assert_noop!(
+            LandLedger::approve_transfer(RuntimeOrigin::root(), transfer_id),
+            Error::<Test>::BuyerNotBelizean
+        );
+        assert_eq!(LandLedger::properties(1).unwrap().owner, ALICE);
+    });
+}
+
+/// Registration creates a holder, so the registry refuses a non-resident even
+/// if their KYC is flawless — otherwise land could be acquired simply by
+/// registering it.
+#[test]
+fn a_fully_kyc_verified_non_resident_cannot_register_a_title() {
+    new_test_ext().execute_with(|| {
+        assert_noop!(
+            LandLedger::register_property(
+                RuntimeOrigin::signed(FOREIGNER),
+                test_title(42),
+                test_description("Non-resident registration attempt"),
+                test_coordinates(0, 0),
+                1000,
+                0,
+                500_000,
+            ),
+            Error::<Test>::OwnerNotBelizean
+        );
+    });
+}

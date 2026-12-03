@@ -2094,11 +2094,8 @@ pub mod pallet {
     /// event can then name both signers without re-deriving anything from council
     /// state that may have changed in between.
     #[pallet::storage]
-    pub type PendingMonetaryAuthority<T: Config> = StorageValue<
-        _,
-        (T::AccountId, T::AccountId, BoardRole),
-        OptionQuery,
-    >;
+    pub type PendingMonetaryAuthority<T: Config> =
+        StorageValue<_, (T::AccountId, T::AccountId, BoardRole), OptionQuery>;
 
     #[pallet::storage]
     /// Term expiry queue for automatic rotation
@@ -7304,17 +7301,14 @@ pub mod pallet {
             let who = ensure_signed(origin)?;
             let approver_role = Self::monetary_seat_of(&who)?;
 
-            let (pending, proposer, proposer_role) =
-                PendingMonetaryAuthority::<T>::get().ok_or(Error::<T>::NoPendingMonetaryAuthority)?;
+            let (pending, proposer, proposer_role) = PendingMonetaryAuthority::<T>::get()
+                .ok_or(Error::<T>::NoPendingMonetaryAuthority)?;
 
             ensure!(
                 approver_role != proposer_role,
                 Error::<T>::MustBeComplementarySeat
             );
-            ensure!(
-                pending == authority,
-                Error::<T>::MonetaryAuthorityMismatch
-            );
+            ensure!(pending == authority, Error::<T>::MonetaryAuthorityMismatch);
 
             MonetaryAuthority::<T>::put(authority.clone());
             PendingMonetaryAuthority::<T>::kill();

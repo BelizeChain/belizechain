@@ -3040,3 +3040,89 @@ fn issue_ssn_emits_attested_event() {
         );
     });
 }
+
+// ============================================================================
+// RESIDENCY
+// ============================================================================
+
+/// Absence of a determination is a refusal, not a permission — otherwise
+/// every account that was never reviewed would pass a residency gate.
+#[test]
+fn residency_defaults_to_unknown() {
+    new_test_ext().execute_with(|| {
+        assert_eq!(ResidencyOf::<Test>::get(ALICE), None);
+        assert_eq!(
+            BelizeIdentity::residency_of(ALICE).unwrap_or_default(),
+            Residency::Unknown
+        );
+        assert!(!Residency::Unknown.permits_land_holding());
+    });
+}
+
+#[test]
+fn admin_can_record_residency() {
+    new_test_ext().execute_with(|| {
+        assert_ok!(BelizeIdentity::set_residency(
+            RuntimeOrigin::root(),
+            ALICE,
+            Residency::Citizen
+        ));
+        assert_eq!(
+            BelizeIdentity::residency_of(ALICE).unwrap_or_default(),
+            Residency::Citizen
+        );
+        assert!(Residency::Citizen.permits_land_holding());
+
+        // A correction is recorded, not silently ignored.
+        assert_ok!(BelizeIdentity::set_residency(
+            RuntimeOrigin::root(),
+            ALICE,
+            Residency::NonResident
+        ));
+        assert!(!Residency::NonResident.permits_land_holding());
+        assert_eq!(
+            BelizeIdentity::residency_of(ALICE).unwrap_or_default(),
+            Residency::NonResident
+        );
+    });
+}
+
+#[test]
+fn residency_requires_admin_origin() {
+    new_test_ext().execute_with(|| {
+        assert_noop!(
+            BelizeIdentity::set_residency(RuntimeOrigin::signed(ALICE), ALICE, Residency::Citizen),
+            sp_runtime::DispatchError::BadOrigin
+        );
+    });
+}
+
+/// Writing `Unknown` would erase a determination to dodge an audit trail; the
+/// same meaning is already conveyed by the absence of a record.
+#[test]
+fn residency_cannot_be_reset_to_unknown() {
+    new_test_ext().execute_with(|| {
+        assert_noop!(
+            BelizeIdentity::set_residency(RuntimeOrigin::root(), ALICE, Residency::Unknown),
+            Error::<Test>::ResidencyCannotBeUnknown
+        );
+        assert_eq!(ResidencyOf::<Test>::get(ALICE), None);
+    });
+}
+
+/// The trait used by land exposes exactly what was recorded — and permanent
+/// residents, not only citizens, are eligible.
+#[test]
+fn belize_kyc_exposes_residency() {
+    new_test_ext().execute_with(|| {
+        use crate::BelizeKyc;
+        assert_eq!(BelizeIdentity::residency(&ALICE), Residency::Unknown);
+
+        assert_ok!(BelizeIdentity::set_residency(
+            RuntimeOrigin::root(),
+            ALICE,
+            Residency::Resident
+        ));
+        assert_eq!(BelizeIdentity::residency(&ALICE), Residency::Resident);
+    });
+}

@@ -212,7 +212,17 @@ pub mod pallet {
         type WeightInfo: weights::WeightInfo;
     }
 
+    /// On-chain storage version for this pallet.
+    ///
+    /// Declared so a future storage change has the same upgrade signal as every
+    /// other Belize pallet: bump this and register a migration in the runtime's
+    /// `Migrations` tuple, and the `every_belize_pallet_declares_matching_storage_version`
+    /// test will notice if only one of the two happens.
+    pub const STORAGE_VERSION: frame_support::traits::StorageVersion =
+        frame_support::traits::StorageVersion::new(0);
+
     #[pallet::pallet]
+    #[pallet::storage_version(STORAGE_VERSION)]
     pub struct Pallet<T>(_);
 
     /// Nonce of the next attestation. Global rather than per-subject so an

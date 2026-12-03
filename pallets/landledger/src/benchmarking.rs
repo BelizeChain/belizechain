@@ -28,6 +28,28 @@ mod benchmarks {
         crate::mock::grant_benchmark_kyc(account);
     }
 
+    /// Record `account` as a Belizean citizen.
+    #[cfg(not(test))]
+    fn grant_belizean<T: Config>(account: &T::AccountId) {
+        T::seed_bench_belizean(account);
+    }
+
+    #[cfg(test)]
+    fn grant_belizean<T: Config>(account: &T::AccountId) {
+        crate::mock::set_residency(account, pallet_belize_identity::Residency::Citizen);
+    }
+
+    /// Give `account` one in-person presence attestation.
+    #[cfg(not(test))]
+    fn grant_presence<T: Config>(account: &T::AccountId) {
+        T::seed_bench_presence(account);
+    }
+
+    #[cfg(test)]
+    fn grant_presence<T: Config>(account: &T::AccountId) {
+        crate::mock::grant_taps(account, 1);
+    }
+
     /// Seed a worst-case property: every fixed-size field filled to its capacity,
     /// so any mutation rewrites the largest possible `PropertyRecord`.
     fn seed_property<T: Config>(property_id: u32, encumbrances: u32) {
@@ -68,6 +90,7 @@ mod benchmarks {
         let deposit = T::RegistrationDeposit::get();
         let _ = T::Currency::make_free_balance_be(&caller, deposit * 10u32.into());
         grant_kyc::<T>(&caller);
+        grant_belizean::<T>(&caller);
 
         let title_number = b"BZ-PROP-BENCH-001".to_vec();
         let description = b"Benchmark test property".to_vec();
@@ -98,6 +121,13 @@ mod benchmarks {
         // transaction itself.
         grant_kyc::<T>(&caller);
         grant_kyc::<T>(&new_owner);
+        // Registering, transferring and the residency rule all apply: the
+        // caller registers the title, both parties need KYC, the buyer must be
+        // Belizean, and the initiator needs a fresh in-person tap. Seed all of
+        // it so the measured path is the real one.
+        grant_belizean::<T>(&caller);
+        grant_belizean::<T>(&new_owner);
+        grant_presence::<T>(&caller);
 
         // Pre-fund pallet account so it can receive transfer tax (must exist above ED)
         let pallet_account = Pallet::<T>::account_id();
@@ -148,6 +178,9 @@ mod benchmarks {
         let _ = T::Currency::make_free_balance_be(&caller, deposit * 10u32.into());
         grant_kyc::<T>(&caller);
         grant_kyc::<T>(&new_owner);
+        grant_belizean::<T>(&caller);
+        grant_belizean::<T>(&new_owner);
+        grant_presence::<T>(&caller);
 
         let pallet_account = Pallet::<T>::account_id();
         let min_balance = T::Currency::minimum_balance();
@@ -205,6 +238,7 @@ mod benchmarks {
         let deposit = T::RegistrationDeposit::get();
         let _ = T::Currency::make_free_balance_be(&caller, deposit * 10u32.into());
         grant_kyc::<T>(&caller);
+        grant_belizean::<T>(&caller);
 
         // Register a property first
         let _ = Pallet::<T>::register_property(
@@ -230,6 +264,7 @@ mod benchmarks {
         let deposit = T::RegistrationDeposit::get();
         let _ = T::Currency::make_free_balance_be(&owner, deposit * 10u32.into());
         grant_kyc::<T>(&owner);
+        grant_belizean::<T>(&owner);
 
         // Register surveyor
         let _ = Pallet::<T>::register_surveyor(RawOrigin::Root.into(), surveyor.clone());

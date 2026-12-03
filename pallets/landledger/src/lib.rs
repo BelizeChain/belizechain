@@ -24,6 +24,8 @@ use sp_std::vec::Vec;
 
 // BelizeChain temporal anchoring
 use pallet_belize_common::{temporal_helpers, AnchorType, TemporalAnchor, TemporalAnchoring};
+// Presence is consumed through the trait, so it must be in scope.
+use pallet_belize_proximity::PresenceProvider;
 
 pub use pallet::*;
 
@@ -73,6 +75,19 @@ pub mod pallet {
         /// Oracle provider for land ownership verification
         type Oracle: LandLedgerOracleProvider<Self::AccountId>;
 
+        /// Proof-of-presence, so a transfer is initiated by someone physically
+        /// in Belize rather than by a key used from anywhere on Earth.
+        type Presence: pallet_belize_proximity::PresenceProvider<
+            Self::AccountId,
+            BlockNumberFor<Self>,
+        >;
+
+        /// How fresh the initiating party's presence must be. A land transfer
+        /// is a counter transaction; an attestation from last month does not
+        /// show anyone was at the registry today.
+        #[pallet::constant]
+        type TransferPresenceMaxAge: Get<BlockNumberFor<Self>>;
+
         /// Property registration deposit
         #[pallet::constant]
         type RegistrationDeposit: Get<<Self::Currency as Currency<Self::AccountId>>::Balance>;
@@ -93,6 +108,16 @@ pub mod pallet {
         /// without touching storage.
         #[cfg(feature = "runtime-benchmarks")]
         fn seed_bench_kyc(_account: &Self::AccountId, _level: u8) {}
+
+        /// Benchmark-only: record `account` as a Belizean citizen, so the
+        /// residency gate passes instead of failing the benchmark.
+        #[cfg(feature = "runtime-benchmarks")]
+        fn seed_bench_belizean(_account: &Self::AccountId) {}
+
+        /// Benchmark-only: give `account` a fresh in-person presence
+        /// attestation, which `transfer_property` consumes as a token.
+        #[cfg(feature = "runtime-benchmarks")]
+        fn seed_bench_presence(_account: &Self::AccountId) {}
 
         /// Maximum allowed assessed property value (prevents overflow / registry abuse)
         #[pallet::constant]
@@ -541,6 +566,17 @@ pub mod pallet {
         TransferNotFound,
         /// P1-09 FIX: the transfer exists in history but is no longer pending.
         TransferNotPending,
+        /// The incoming owner is not a Belizean citizen or permanent resident.
+        /// KYC level alone does not grant this: a fully-verified foreign
+        /// investor is still ineligible to hold Belizean land.
+        BuyerNotBelizean,
+        /// The party initiating the transfer has no fresh in-person presence
+        /// attestation. A tap authorises exactly one transfer.
+        TransferRequiresPresence,
+        /// The registrant is not a Belizean citizen or permanent resident.
+        /// Recorded titles are held, so the registry refuses to create one for
+        /// someone who could not lawfully hold it.
+        OwnerNotBelizean,
     }
 
     #[pallet::call]
@@ -568,6 +604,15 @@ pub mod pallet {
                     current_block
                 ),
                 Error::<T>::KycNotVerified
+            );
+
+            // Recording a title creates a holder, so the same residency rule
+            // that governs transfers applies here — otherwise a non-resident
+            // could acquire land by registering it and then never be able to
+            // transfer it out.
+            ensure!(
+                T::BelizeKyc::residency(&who).permits_land_holding(),
+                Error::<T>::OwnerNotBelizean
             );
 
             let property_type = match property_type_index {
@@ -729,6 +774,24 @@ pub mod pallet {
                 return Err(Error::<T>::BuyerKycInsufficient.into());
             }
 
+            // Land is reserved for Belizeans. This is a separate question from
+            // KYC and cannot be folded into it: a fully-verified foreign
+            // investor clears every KYC rung and still may not take title.
+            ensure!(
+                T::BelizeKyc::residency(&new_owner).permits_land_holding(),
+                Error::<T>::BuyerNotBelizean
+            );
+
+            // The party bringing the transfer to the registry must be physically
+            // in Belize, and the attestation is *spent* here — one tap, one
+            // transfer — so a single attestation cannot seed a batch.
+            T::Presence::consume_presence(
+                &who,
+                Some(pallet_belize_proximity::PresenceMethod::InPersonTap),
+                T::TransferPresenceMaxAge::get(),
+            )
+            .map_err(|_| Error::<T>::TransferRequiresPresence)?;
+
             // Ensure property is verified for transfers
             ensure!(
                 property.government_verified,
@@ -844,6 +907,15 @@ pub mod pallet {
             ensure!(
                 !T::Oracle::is_sanctioned(&pending.to_owner),
                 Error::<T>::AccountSanctioned
+            );
+
+            // Residency is re-checked at the moment title actually moves, not
+            // just when the request was filed: a determination can be revoked
+            // while a transfer sits in the approval queue, and approving then
+            // would hand land to someone already found ineligible.
+            ensure!(
+                T::BelizeKyc::residency(&pending.to_owner).permits_land_holding(),
+                Error::<T>::BuyerNotBelizean
             );
 
             let now = frame_system::Pallet::<T>::block_number().saturated_into::<u64>();

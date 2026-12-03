@@ -1742,3 +1742,44 @@ fn transfer_bbzd_refuses_a_sanctioned_sender() {
         assert_eq!(crate::BBZDBalances::<Test>::get(sender), 50_000_000_000u128);
     });
 }
+
+// ============================================================================
+// Proof of presence: the tourism incentive is for spending that happened here
+// ============================================================================
+
+/// Without a presence attestation the payment is refused outright — no
+/// subsidy can be claimed for a transaction that may have happened anywhere on
+/// Earth.
+#[test]
+fn a_tourism_payment_without_presence_is_refused() {
+    new_test_ext().execute_with(|| {
+        clear_presence(2);
+
+        assert_noop!(
+            Economy::process_tourism_payment(RuntimeOrigin::signed(2), 3, 1_000_000_000u64, 0),
+            Error::<Test>::TourismPresenceRequired
+        );
+    });
+}
+
+/// Presence is spent by the payment, so one attestation cannot fund a stream
+/// of subsidised payments.
+#[test]
+fn each_tourism_payment_spends_one_attestation() {
+    new_test_ext().execute_with(|| {
+        clear_presence(2);
+        grant_presence(2, 1);
+
+        assert_ok!(Economy::process_tourism_payment(
+            RuntimeOrigin::signed(2),
+            3,
+            1_000_000_000u64,
+            0
+        ));
+
+        assert_noop!(
+            Economy::process_tourism_payment(RuntimeOrigin::signed(2), 3, 1_000_000_000u64, 0),
+            Error::<Test>::TourismPresenceRequired
+        );
+    });
+}

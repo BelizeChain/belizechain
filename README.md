@@ -18,7 +18,7 @@
 [![Coverage](https://img.shields.io/badge/coverage-gated-informational.svg)](.tarpaulin.toml)
 [![Testnet](https://img.shields.io/badge/testnet-ready-blue.svg)](https://testnet.belizechain.org)
 
-**Enterprise-grade blockchain runtime** powering Belize's sovereign digital infrastructure with 20 Belize-specific pallets, a dual-currency system (DALLA + bBZD), built-in compliance, and WebAssembly smart contracts.
+**Enterprise-grade blockchain runtime** powering Belize's sovereign digital infrastructure with 21 Belize-specific pallets, a dual-currency system (DALLA + bBZD), built-in compliance, and WebAssembly smart contracts.
 
 [**Quick Start**](#-quick-start) • [**Documentation**](docs/) • [**Testnet**](#-testnet-access) • [**Contributing**](#-contributing)
 
@@ -71,7 +71,7 @@ BelizeChain is a **Substrate blockchain in active development** for Belize's nat
 
 ## 💎 The 20 Belize-Specific Pallets
 
-BelizeChain implements **20 Belize-specific pallets** covering the complete national infrastructure stack. The current source of truth is `Cargo.toml` plus `runtime/src/lib.rs`.
+BelizeChain implements **21 Belize-specific pallets** covering the complete national infrastructure stack. The current source of truth is `Cargo.toml` plus `runtime/src/lib.rs`.
 
 <details>
 <summary><b>💰 Financial & Economic (3 pallets)</b></summary>
