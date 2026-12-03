@@ -1189,6 +1189,7 @@ dependencies = [
  "pallet-belize-oracle",
  "pallet-belize-oracle-rpc-runtime-api",
  "pallet-belize-payroll",
+ "pallet-belize-proximity",
  "pallet-belize-quantum",
  "pallet-belize-staking",
  "pallet-belize-staking-rpc-runtime-api",
@@ -7389,6 +7390,20 @@ dependencies = [
  "parity-scale-codec",
  "scale-info",
  "sp-core",
+ "sp-io",
+ "sp-runtime",
+ "sp-std",
+]
+
+[[package]]
+name = "pallet-belize-proximity"
+version = "0.1.0"
+dependencies = [
+ "frame-support",
+ "frame-system",
+ "pallet-belize-mesh",
+ "parity-scale-codec",
+ "scale-info",
  "sp-io",
  "sp-runtime",
  "sp-std",

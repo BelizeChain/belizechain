@@ -27,6 +27,7 @@ members = [
     "pallets/quantum",
     "pallets/bns",
     "pallets/mesh",
+    "pallets/proximity",
     "pallets/justice",
     "pallets/whistleblower",
     "pallets/moderation",

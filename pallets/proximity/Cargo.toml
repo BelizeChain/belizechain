@@ -1,0 +1,50 @@
+[package]
+name = "pallet-belize-proximity"
+version = "0.1.0"
+description = "BelizeChain Proximity Pallet - witnessed physical presence for in-person and mesh payments"
+authors.workspace = true
+homepage.workspace = true
+repository.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+codec = { workspace = true, features = ["derive"] }
+scale-info = { workspace = true, features = ["derive"] }
+
+# Substrate
+frame-support = { workspace = true }
+frame-system = { workspace = true }
+sp-runtime = { workspace = true }
+sp-std = { workspace = true }
+sp-io = { workspace = true }
+
+# For `BelizeDistrict`, the one canonical definition of the country's districts.
+# Reused rather than redefined so the two pallets cannot drift apart.
+pallet-belize-mesh = { path = "../mesh", default-features = false }
+
+[dev-dependencies]
+sp-io = { workspace = true }
+
+[features]
+default = ["std"]
+std = [
+    "codec/std",
+    "scale-info/std",
+    "frame-support/std",
+    "frame-system/std",
+    "sp-runtime/std",
+    "sp-std/std",
+    "sp-io/std",
+    "pallet-belize-mesh/std",
+]
+runtime-benchmarks = [
+    "frame-support/runtime-benchmarks",
+    "frame-system/runtime-benchmarks",
+    "pallet-belize-mesh/runtime-benchmarks",
+]
+try-runtime = [
+    "frame-support/try-runtime",
+    "frame-system/try-runtime",
+    "pallet-belize-mesh/try-runtime",
+]

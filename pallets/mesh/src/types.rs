@@ -588,6 +588,7 @@ pub struct CoverageZone {
     Decode,
     codec::DecodeWithMemTracking,
     Clone,
+    Copy,
     PartialEq,
     Eq,
     Debug,

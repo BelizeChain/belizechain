@@ -2729,3 +2729,128 @@ fn the_pinned_benchmark_signature_is_valid() {
         );
     });
 }
+
+// ============================================================================
+// GEOGRAPHIC BOUNDS
+//
+// A registered mesh node is used elsewhere as evidence that a device is in
+// Belize. These tests hold the two coordinate entry points to that claim.
+// ============================================================================
+
+#[test]
+fn register_node_rejects_coordinates_outside_belize() {
+    new_test_ext().execute_with(|| {
+        let node_id: MeshtasticNodeId = [0x0A, 0x0B, 0x0C, 0x0D];
+
+        // Miami. Accepted before the fix, because the check was ±90/±180.
+        assert_noop!(
+            Mesh::register_node(
+                RuntimeOrigin::signed(1),
+                node_id,
+                MeshNodeRole::Client,
+                MeshHardware::TBeam,
+                LoRaRegion::US915,
+                257_600_000,  // 25.76°N
+                -801_900_000, // -80.19°W
+                5,
+                BelizeDistrict::Belize,
+                TerrainType::Coastal,
+            ),
+            Error::<Test>::InvalidCoordinates
+        );
+
+        assert!(Mesh::mesh_nodes(node_id).is_none());
+    });
+}
+
+#[test]
+fn register_node_rejects_an_uninitialised_gps_fix() {
+    new_test_ext().execute_with(|| {
+        // A device that has not acquired a fix reports 0,0. It is not in Belize,
+        // and accepting it would put a phantom node in the Gulf of Guinea.
+        assert_noop!(
+            Mesh::register_node(
+                RuntimeOrigin::signed(1),
+                [0x0E, 0x0F, 0x10, 0x11],
+                MeshNodeRole::Client,
+                MeshHardware::TBeam,
+                LoRaRegion::US915,
+                0,
+                0,
+                0,
+                BelizeDistrict::Belize,
+                TerrainType::Coastal,
+            ),
+            Error::<Test>::InvalidCoordinates
+        );
+    });
+}
+
+#[test]
+fn update_node_location_rejects_coordinates_outside_belize() {
+    new_test_ext().execute_with(|| {
+        let node_id: MeshtasticNodeId = [0x12, 0x13, 0x14, 0x15];
+
+        assert_ok!(Mesh::register_node(
+            RuntimeOrigin::signed(1),
+            node_id,
+            MeshNodeRole::Client,
+            MeshHardware::TBeam,
+            LoRaRegion::US915,
+            174_500_000,
+            -882_000_000,
+            5,
+            BelizeDistrict::Belize,
+            TerrainType::Coastal,
+        ));
+
+        // London. The old bound here was ±90/±180, so this succeeded.
+        assert_noop!(
+            Mesh::update_node_location(
+                RuntimeOrigin::signed(1),
+                node_id,
+                515_100_000,
+                -1_300_000,
+                5,
+            ),
+            Error::<Test>::InvalidCoordinates
+        );
+
+        // The stored location is untouched.
+        let node = Mesh::mesh_nodes(node_id).unwrap();
+        assert_eq!(node.latitude, 174_500_000);
+        assert_eq!(node.longitude, -882_000_000);
+    });
+}
+
+#[test]
+fn update_node_location_accepts_a_moved_belizean_node() {
+    new_test_ext().execute_with(|| {
+        let node_id: MeshtasticNodeId = [0x16, 0x17, 0x18, 0x19];
+
+        assert_ok!(Mesh::register_node(
+            RuntimeOrigin::signed(1),
+            node_id,
+            MeshNodeRole::Client,
+            MeshHardware::TBeam,
+            LoRaRegion::US915,
+            174_500_000,
+            -882_000_000,
+            5,
+            BelizeDistrict::Belize,
+            TerrainType::Coastal,
+        ));
+
+        // Belmopan — still inside the box, so a genuinely mobile node works.
+        assert_ok!(Mesh::update_node_location(
+            RuntimeOrigin::signed(1),
+            node_id,
+            172_500_000,
+            -887_700_000,
+            50,
+        ));
+
+        let node = Mesh::mesh_nodes(node_id).unwrap();
+        assert_eq!(node.latitude, 172_500_000);
+    });
+}

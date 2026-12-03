@@ -111,6 +111,9 @@ use sp_runtime::{traits::SaturatedConversion, Saturating};
 use sp_std::vec::Vec;
 
 pub mod types;
+
+/// Geographic bounds for Belize.
+pub mod geo;
 pub use types::*;
 
 #[cfg(test)]
@@ -886,6 +889,16 @@ pub mod pallet {
                 Error::<T>::NodeAlreadyRegistered
             );
 
+            // Coordinates must at least fall inside Belize's bounding box.
+            // Previously unchecked here, and checked against ±90/±180 in
+            // `update_node_location`, so a node could claim to be Belizean
+            // coverage from anywhere on Earth. See `geo` for exactly what this
+            // does and does not prove.
+            ensure!(
+                geo::is_within_belize(latitude, longitude),
+                Error::<T>::InvalidCoordinates
+            );
+
             // Check KYC level
             let config = MeshConfig::<T>::get();
             let kyc_level = T::Identity::get_kyc_level(&who);
@@ -1046,13 +1059,12 @@ pub mod pallet {
                 let node = maybe_node.as_mut().ok_or(Error::<T>::NodeNotFound)?;
                 ensure!(node.owner == who, Error::<T>::NotNodeOwner);
 
-                // Validate coordinates are within reasonable bounds for Belize
-                // Belize: lat 15.8-18.5, lon -89.2 to -87.5
-                // Using 1e7 scale: lat 158000000-185000000, lon -892000000 to -875000000
-                // We allow broader range for flexibility
+                // Belize's bounding box, not the whole planet. The comment that
+                // used to sit here promised Belize bounds while the code accepted
+                // ±90/±180 — every coordinate on Earth except the poles. See
+                // `geo` for why a box is a prefilter rather than a border check.
                 ensure!(
-                    (-900_000_000..=900_000_000).contains(&latitude)
-                        && (-1_800_000_000..=1_800_000_000).contains(&longitude),
+                    geo::is_within_belize(latitude, longitude),
                     Error::<T>::InvalidCoordinates
                 );
 
@@ -1403,7 +1415,7 @@ pub mod pallet {
                 resolved: false,
                 relay_count: 0,
                 confirmations: 0,
-                district: district.clone(),
+                district,
             };
 
             EmergencyAlerts::<T>::insert(alert_id, alert);
@@ -1412,7 +1424,7 @@ pub mod pallet {
             NextAlertId::<T>::put(next_id);
 
             // O(1) counter maintenance (H-40)
-            ActiveAlertCountPerDistrict::<T>::mutate(&district, |c| *c = c.saturating_add(1));
+            ActiveAlertCountPerDistrict::<T>::mutate(district, |c| *c = c.saturating_add(1));
             if severity >= AlertSeverity::Catastrophic {
                 CatastrophicAlertCount::<T>::mutate(|c| *c = c.saturating_add(1));
             }
@@ -1455,7 +1467,7 @@ pub mod pallet {
                 alert.resolved = true;
 
                 // O(1) counter maintenance (H-40)
-                ActiveAlertCountPerDistrict::<T>::mutate(&alert.district, |c| {
+                ActiveAlertCountPerDistrict::<T>::mutate(alert.district, |c| {
                     *c = c.saturating_sub(1)
                 });
                 if alert.severity >= AlertSeverity::Catastrophic {

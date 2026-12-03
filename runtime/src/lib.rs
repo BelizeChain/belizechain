@@ -2378,6 +2378,88 @@ impl pallet_belize_mesh::Config for Runtime {
     type WeightInfo = pallet_belize_mesh::weights::SubstrateWeight<Runtime>;
 }
 
+parameter_types! {
+    /// Longest presence attestation a witness may grant: 30 minutes.
+    ///
+    /// A tap is evidence of *now*, not a standing permission. A land transfer
+    /// that needs presence must consume it within the same session, so a witness
+    /// cannot issue a decade-long "this person is in Belize".
+    pub const ProximityMaxAttestationTtl: BlockNumber = 30 * MINUTES;
+
+    /// Witnesses need KYC level 2.
+    ///
+    /// Non-zero on purpose: an attestation is only worth what the witness has to
+    /// lose, and an anonymous witness makes a false statement free.
+    pub const ProximityMinWitnessKyc: u8 = 2;
+
+    /// Subjects need KYC level 1, matching the bBZD transfer floor.
+    pub const ProximityMinSubjectKyc: u8 = 1;
+}
+
+/// Merchants that may witness an in-person tap.
+///
+/// Reuses the oracle's merchant registry, so a merchant whose certification has
+/// lapsed stops being able to witness at the same moment it stops being eligible
+/// for the tourism fee discount. One source of truth for "verified business".
+pub struct ProximityMerchantRegistry;
+impl pallet_belize_proximity::MerchantRegistry<AccountId> for ProximityMerchantRegistry {
+    fn is_verified_merchant(merchant: &AccountId) -> bool {
+        // `get_merchant_category` already applies the expiry check, so an
+        // expired certification reads as absent rather than as a stale `Some`.
+        Oracle::get_merchant_category(merchant).is_some()
+    }
+}
+
+/// Mesh nodes that may witness a relay.
+///
+/// Requires an **active** node whose owner registered it. Location is checked at
+/// registration by `pallet_belize_mesh::geo`, so the node was inside Belize's
+/// bounding box when it was registered — see that module for what the box does
+/// and does not prove.
+pub struct ProximityMeshRegistry;
+impl pallet_belize_proximity::MeshRegistry<AccountId> for ProximityMeshRegistry {
+    fn is_belizean_mesh_witness(who: &AccountId) -> bool {
+        Mesh::nodes_by_owner(who)
+            .iter()
+            .any(|node_id| match Mesh::mesh_nodes(node_id) {
+                Some(node) => node.active,
+                None => false,
+            })
+    }
+}
+
+/// Identity and sanctions for the proximity pallet.
+pub struct ProximityIdentity;
+impl pallet_belize_proximity::IdentityGate<AccountId> for ProximityIdentity {
+    fn kyc_level(account: &AccountId) -> u8 {
+        // `0` means "no usable identity", which is the correct reading of both a
+        // missing record and an expired one — the oracle helper already treats
+        // expiry as absence.
+        match Oracle::get_kyc_level(account) {
+            Some(pallet_belize_oracle::types::KycLevel::None) => 0,
+            Some(pallet_belize_oracle::types::KycLevel::Basic) => 1,
+            Some(pallet_belize_oracle::types::KycLevel::Enhanced) => 2,
+            Some(pallet_belize_oracle::types::KycLevel::Full) => 3,
+            None => 0,
+        }
+    }
+
+    fn is_sanctioned(account: &AccountId) -> bool {
+        Oracle::is_sanctioned(account)
+    }
+}
+
+impl pallet_belize_proximity::Config for Runtime {
+    type Merchants = ProximityMerchantRegistry;
+    type Mesh = ProximityMeshRegistry;
+    type Identity = ProximityIdentity;
+    type MaxAttestationTtl = ProximityMaxAttestationTtl;
+    type MinWitnessKyc = ProximityMinWitnessKyc;
+    type MinSubjectKyc = ProximityMinSubjectKyc;
+    type MaxAttestationsPerSubject = ConstU32<8>;
+    type WeightInfo = pallet_belize_proximity::SubstrateWeight<Runtime>;
+}
+
 // =============================================================================
 // Phase 4A: Justice Pallet Configuration
 // Dispute resolution with mediator council and cooling-off rehabilitation.
@@ -2591,6 +2673,11 @@ construct_runtime!(
         // Phase 7A: privacy-preserving registry attestations (Groth16 over
         // Poseidon commitments). Verify-only in wasm; the prover never ships.
         ZkAttestation: pallet_zk_attestation = 39,
+        // Phase 8A: witnessed physical presence, for payments that require both
+        // parties to be in Belize at the same time. Index 40 rather than filling
+        // the 17-19 gap so the documented 20-pallet block (20-39) stays
+        // contiguous; nothing shifted.
+        Proximity: pallet_belize_proximity = 40,
     }
 );
 

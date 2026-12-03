@@ -73,6 +73,7 @@ pallet-belize-payroll = { path = "../pallets/payroll", default-features = false 
 pallet-belize-quantum = { path = "../pallets/quantum", default-features = false }
 pallet-belize-bns = { path = "../pallets/bns", default-features = false }
 pallet-belize-mesh = { path = "../pallets/mesh", default-features = false }
+pallet-belize-proximity = { path = "../pallets/proximity", default-features = false }
 pallet-belize-justice = { path = "../pallets/justice", default-features = false }
 pallet-belize-moderation = { path = "../pallets/moderation", default-features = false }
 pallet-belize-whistleblower = { path = "../pallets/whistleblower", default-features = false }
@@ -145,6 +146,7 @@ std = [
     "pallet-belize-quantum/std",
     "pallet-belize-bns/std",
     "pallet-belize-mesh/std",
+    "pallet-belize-proximity/std",
     "pallet-belize-justice/std",
     "pallet-belize-whistleblower/std",
     "pallet-belize-moderation/std",
@@ -202,6 +204,7 @@ runtime-benchmarks = [
     "pallet-belize-quantum/runtime-benchmarks",
     "pallet-belize-bns/runtime-benchmarks",
     "pallet-belize-mesh/runtime-benchmarks",
+    "pallet-belize-proximity/runtime-benchmarks",
     "pallet-belize-justice/runtime-benchmarks",
     "pallet-belize-whistleblower/runtime-benchmarks",
     "pallet-belize-moderation/runtime-benchmarks",
@@ -252,6 +255,7 @@ try-runtime = [
     "pallet-belize-oracle/try-runtime",
     "pallet-belize-quantum/try-runtime",
     "pallet-belize-mesh/try-runtime",
+    "pallet-belize-proximity/try-runtime",
     "pallet-belize-justice/try-runtime",
     "pallet-belize-whistleblower/try-runtime",
     "pallet-belize-moderation/try-runtime",
