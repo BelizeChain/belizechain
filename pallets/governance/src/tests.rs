@@ -812,10 +812,286 @@ fn add_board_member_invalid_term_fails() {
 #[test]
 fn add_board_member_invalid_role_fails() {
     new_test_ext().execute_with(|| {
+        // 7 became valid when `CentralBankGovernor` was appended to `BoardRole`;
+        // 8 is the first index past the enum, so it is the one that must fail.
         assert_noop!(
-            BelizeGovernance::add_board_member(RuntimeOrigin::root(), 10u64, 7, 1),
+            BelizeGovernance::add_board_member(RuntimeOrigin::root(), 10u64, 8, 1),
             Error::<Test>::InvalidBoardRole
         );
+    });
+}
+
+/// The Central Bank Governor is the one board seat with no genesis ladder entry:
+/// the ladder's twelve seats are exactly the six districts' delegate allocation
+/// (3+2+1+2+2+2), so the Governor is designated after genesis instead.
+#[test]
+fn add_board_member_central_bank_governor_works() {    new_test_ext().execute_with(|| {
+        use crate::BoardRole;
+        assert_ok!(BelizeGovernance::add_board_member(
+            RuntimeOrigin::root(),
+            10u64,
+            7, // CentralBankGovernor
+            1,
+        ));
+
+        let member = BelizeGovernance::council_members(10u64).expect("seat should exist");
+        assert_eq!(member.role, BoardRole::CentralBankGovernor);
+        // `BoardComposition` has no `#[pallet::getter]`, so read the storage item.
+        assert_eq!(
+            crate::BoardComposition::<Test>::get(BoardRole::CentralBankGovernor),
+            1
+        );
+
+        // One governor only: a second appointment must be refused by the cap,
+        // and by the cap specifically rather than some unrelated guard.
+        assert_noop!(
+            BelizeGovernance::add_board_member(RuntimeOrigin::root(), 11u64, 7, 1),
+            Error::<Test>::BoardRoleLimitExceeded
+        );
+    });
+}
+
+/// `remove_board_member` reports the role as a raw index in its event. If the
+/// two matches (index -> role, role -> index) drift apart, this is where it
+/// surfaces: the seat is appointed as 7 and must be removed as 7.
+#[test]
+fn remove_central_bank_governor_reports_role_index_7() {
+    new_test_ext().execute_with(|| {
+        use crate::BoardRole;
+        assert_ok!(BelizeGovernance::add_board_member(
+            RuntimeOrigin::root(),
+            10u64,
+            7,
+            1
+        ));
+        assert_ok!(BelizeGovernance::remove_board_member(
+            RuntimeOrigin::root(),
+            10u64,
+            b"Resigned".to_vec(),
+        ));
+
+        let events = System::events();
+        assert!(events.iter().any(|r| matches!(
+            &r.event,
+            RuntimeEvent::BelizeGovernance(Event::BoardMemberRemoved {
+                member: 10,
+                role_index: 7,
+                ..
+            })
+        )));
+        assert_eq!(
+            crate::BoardComposition::<Test>::get(BoardRole::CentralBankGovernor),
+            0
+        );
+    });
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Monetary authority: two seats, both must agree
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// Seat the two monetary roles. Returns `(fsc_account, central_bank_account)`.
+///
+/// The FSC seat already exists: genesis hands out `GENESIS_SEAT_LADDER` in order,
+/// so with the mock's three members, account 3 lands on index 2 —
+/// `FSCRepresentative`. Attempting to add a second one hits
+/// `BoardRoleLimitExceeded`, because that role's cap is 1. Only the Central Bank
+/// Governor seat is new.
+fn seat_monetary_seats() -> (u64, u64) {
+    let fsc = 3u64;
+    let central_bank = 21u64;
+    assert_eq!(
+        BelizeGovernance::council_members(fsc).map(|m| m.role),
+        Some(crate::BoardRole::FSCRepresentative),
+        "genesis must have seated account 3 as the FSC Representative"
+    );
+    assert_ok!(BelizeGovernance::add_board_member(
+        RuntimeOrigin::root(),
+        central_bank,
+        7, // CentralBankGovernor
+        1
+    ));
+    (fsc, central_bank)
+}
+
+#[test]
+fn monetary_authority_needs_both_seats_either_order() {
+    new_test_ext().execute_with(|| {
+        let (fsc, central_bank) = seat_monetary_seats();
+        let authority = 99u64;
+
+        // FSC proposes, Central Bank approves.
+        assert_ok!(BelizeGovernance::propose_monetary_authority(
+            RuntimeOrigin::signed(fsc),
+            authority
+        ));
+        assert_eq!(
+            BelizeGovernance::monetary_authority(),
+            None,
+            "one seat alone must not set the authority"
+        );
+
+        assert_ok!(BelizeGovernance::approve_monetary_authority(
+            RuntimeOrigin::signed(central_bank),
+            authority
+        ));
+        assert_eq!(BelizeGovernance::monetary_authority(), Some(authority));
+
+        // The reverse order must work too: the seats are symmetric.
+        let second = 100u64;
+        assert_ok!(BelizeGovernance::propose_monetary_authority(
+            RuntimeOrigin::signed(central_bank),
+            second
+        ));
+        assert_ok!(BelizeGovernance::approve_monetary_authority(
+            RuntimeOrigin::signed(fsc),
+            second
+        ));
+        assert_eq!(BelizeGovernance::monetary_authority(), Some(second));
+    });
+}
+
+/// The whole point of two calls: one seat cannot supply both halves.
+#[test]
+fn one_seat_cannot_propose_and_approve() {
+    new_test_ext().execute_with(|| {
+        let (fsc, _central_bank) = seat_monetary_seats();
+
+        assert_ok!(BelizeGovernance::propose_monetary_authority(
+            RuntimeOrigin::signed(fsc),
+            99u64
+        ));
+        assert_noop!(
+            BelizeGovernance::approve_monetary_authority(RuntimeOrigin::signed(fsc), 99u64),
+            Error::<Test>::MustBeComplementarySeat
+        );
+        assert_eq!(
+            BelizeGovernance::monetary_authority(),
+            None,
+            "a self-approved proposal must not take effect"
+        );
+    });
+}
+
+/// A non-seat account must not be able to propose or approve at all.
+#[test]
+fn non_seat_cannot_touch_monetary_authority() {
+    new_test_ext().execute_with(|| {
+        let (fsc, central_bank) = seat_monetary_seats();
+        let outsider = 30u64;
+
+        assert_noop!(
+            BelizeGovernance::propose_monetary_authority(RuntimeOrigin::signed(outsider), 99u64),
+            Error::<Test>::NotAMonetarySeat
+        );
+
+        // Even with a valid proposal outstanding, an outsider cannot approve it.
+        assert_ok!(BelizeGovernance::propose_monetary_authority(
+            RuntimeOrigin::signed(fsc),
+            99u64
+        ));
+        assert_noop!(
+            BelizeGovernance::approve_monetary_authority(RuntimeOrigin::signed(outsider), 99u64),
+            Error::<Test>::NotAMonetarySeat
+        );
+
+        // A council member in some other role is also not a monetary seat.
+        assert_ok!(BelizeGovernance::add_board_member(
+            RuntimeOrigin::root(),
+            31u64,
+            1, // TechnicalSteward
+            1
+        ));
+        assert_noop!(
+            BelizeGovernance::approve_monetary_authority(RuntimeOrigin::signed(31u64), 99u64),
+            Error::<Test>::NotAMonetarySeat
+        );
+
+        // And the seat that has not yet acted can still complete the proposal.
+        assert_ok!(BelizeGovernance::approve_monetary_authority(
+            RuntimeOrigin::signed(central_bank),
+            99u64
+        ));
+    });
+}
+
+/// The second seat must approve the account the first seat named, not swap it.
+#[test]
+fn approver_cannot_redirect_to_a_different_account() {
+    new_test_ext().execute_with(|| {
+        let (fsc, central_bank) = seat_monetary_seats();
+
+        assert_ok!(BelizeGovernance::propose_monetary_authority(
+            RuntimeOrigin::signed(fsc),
+            99u64
+        ));
+        assert_noop!(
+            BelizeGovernance::approve_monetary_authority(RuntimeOrigin::signed(central_bank), 100u64),
+            Error::<Test>::MonetaryAuthorityMismatch
+        );
+        assert_eq!(
+            BelizeGovernance::monetary_authority(),
+            None,
+            "a redirected approval must leave the authority unset"
+        );
+    });
+}
+
+#[test]
+fn approving_with_no_proposal_fails() {
+    new_test_ext().execute_with(|| {
+        let (_fsc, central_bank) = seat_monetary_seats();
+        assert_noop!(
+            BelizeGovernance::approve_monetary_authority(RuntimeOrigin::signed(central_bank), 99u64),
+            Error::<Test>::NoPendingMonetaryAuthority
+        );
+    });
+}
+
+/// Root must not be able to bootstrap the monetary authority.
+///
+/// The calls take `ensure_signed`, so a root origin fails before any seat check.
+/// That is deliberate: a root override would reinstate the single-signature
+/// control the two-seat design removes.
+#[test]
+fn root_cannot_propose_or_approve() {
+    new_test_ext().execute_with(|| {
+        let (_fsc, _central_bank) = seat_monetary_seats();
+
+        assert!(BelizeGovernance::propose_monetary_authority(RuntimeOrigin::root(), 99u64).is_err());
+        assert!(
+            BelizeGovernance::approve_monetary_authority(RuntimeOrigin::root(), 99u64).is_err()
+        );
+        assert_eq!(BelizeGovernance::monetary_authority(), None);
+    });
+}
+
+/// Re-proposing replaces the pending proposal, so a stale one cannot block it.
+#[test]
+fn reproposing_replaces_the_pending_proposal() {
+    new_test_ext().execute_with(|| {
+        let (fsc, central_bank) = seat_monetary_seats();
+
+        assert_ok!(BelizeGovernance::propose_monetary_authority(
+            RuntimeOrigin::signed(fsc),
+            99u64
+        ));
+        assert_ok!(BelizeGovernance::propose_monetary_authority(
+            RuntimeOrigin::signed(fsc),
+            100u64
+        ));
+
+        // The superseded account must no longer be approvable...
+        assert_noop!(
+            BelizeGovernance::approve_monetary_authority(RuntimeOrigin::signed(central_bank), 99u64),
+            Error::<Test>::MonetaryAuthorityMismatch
+        );
+        // ...and the current one must be.
+        assert_ok!(BelizeGovernance::approve_monetary_authority(
+            RuntimeOrigin::signed(central_bank),
+            100u64
+        ));
+        assert_eq!(BelizeGovernance::monetary_authority(), Some(100u64));
     });
 }
 
@@ -3471,6 +3747,10 @@ fn board_role_enum_methods_work() {
             BoardRole::CultureEthicsAdvisor.name(),
             "Culture & Ethics Advisor"
         );
+        assert_eq!(
+            BoardRole::CentralBankGovernor.name(),
+            "Central Bank Governor"
+        );
         // All roles now rotate (term limits apply to all)
         assert!(BoardRole::Founder.is_rotating());
         assert!(BoardRole::TechnicalSteward.is_rotating());
@@ -3479,6 +3759,7 @@ fn board_role_enum_methods_work() {
         assert!(BoardRole::CitizenDelegate.is_rotating());
         assert!(BoardRole::SecurityAuditor.is_rotating());
         assert!(BoardRole::CultureEthicsAdvisor.is_rotating());
+        assert!(BoardRole::CentralBankGovernor.is_rotating());
         assert_eq!(BoardRole::Founder.max_count(), 1);
         assert_eq!(BoardRole::TechnicalSteward.max_count(), 2);
         assert_eq!(BoardRole::FSCRepresentative.max_count(), 1);
@@ -3486,6 +3767,9 @@ fn board_role_enum_methods_work() {
         assert_eq!(BoardRole::CitizenDelegate.max_count(), 5);
         assert_eq!(BoardRole::SecurityAuditor.max_count(), 2);
         assert_eq!(BoardRole::CultureEthicsAdvisor.max_count(), 1);
+        // One governor. A second seat would mean two monetary authorities, and
+        // `BoardComposition` counts per role, so the cap is what prevents it.
+        assert_eq!(BoardRole::CentralBankGovernor.max_count(), 1);
     });
 }
 
@@ -3525,6 +3809,12 @@ fn seat_ladder_respects_every_role_cap() {
         BoardRole::CitizenDelegate,
         BoardRole::SecurityAuditor,
         BoardRole::CultureEthicsAdvisor,
+        // Deliberately absent from GENESIS_SEAT_LADDER: the Governor is
+        // designated by `add_board_member` after genesis, because the ladder's
+        // twelve seats are exactly the six districts' delegate allocation
+        // (3+2+1+2+2+2) and the test above pins that equality. Seating zero
+        // here satisfies the cap check, which is the point of listing it.
+        BoardRole::CentralBankGovernor,
     ] {
         let seated = ladder
             .iter()

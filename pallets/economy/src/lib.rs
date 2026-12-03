@@ -209,6 +209,18 @@ pub mod pallet {
         /// Governance origin for economic policy changes
         type GovernanceOrigin: EnsureOrigin<Self::RuntimeOrigin>;
 
+        /// Origin for monetary-authority actions — reserve attestation and
+        /// minter authorization.
+        ///
+        /// Separated from [`Self::GovernanceOrigin`] because these two calls move
+        /// the bBZD backing invariant. A council majority is the wrong control for
+        /// them: it is a political body whose composition changes, whereas the
+        /// peg is a monetary contract. In the runtime this resolves to the account
+        /// that **both** the FSC seat and the Central Bank Governor seat have
+        /// approved (see `pallet_belize_governance::MonetaryAuthority`), so acting
+        /// requires a co-signature from each.
+        type MonetaryOrigin: EnsureOrigin<Self::RuntimeOrigin>;
+
         /// Oracle for merchant verification only (NOT used for bBZD peg)
         type Oracle: OracleProvider<Self::AccountId>;
 
@@ -828,7 +840,9 @@ pub mod pallet {
             account: T::AccountId,
             authorized: bool,
         ) -> DispatchResult {
-            T::GovernanceOrigin::ensure_origin(origin)?;
+            // Which accounts may mint bBZD is a monetary decision, so it takes
+            // the same co-signature as the reserve attestation.
+            T::MonetaryOrigin::ensure_origin(origin)?;
 
             AuthorizedMinters::<T>::insert(&account, authorized);
 
@@ -852,7 +866,9 @@ pub mod pallet {
         #[pallet::call_index(4)]
         #[pallet::weight(T::WeightInfo::update_reserves())]
         pub fn update_reserves(origin: OriginFor<T>, new_reserves: u128) -> DispatchResult {
-            T::GovernanceOrigin::ensure_origin(origin)?;
+            // Monetary, not political: the peg's backing attestation needs the
+            // FSC/Central-Bank co-signature, not a council majority.
+            T::MonetaryOrigin::ensure_origin(origin)?;
 
             let old_reserves = Self::central_bank_reserves();
             let total_supply = Self::total_bbzd_supply();

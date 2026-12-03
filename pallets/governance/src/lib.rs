@@ -597,7 +597,22 @@ pub use DepartmentCall as GovDepartmentCall;
 ///     term_years: 2,
 /// };
 /// ```
-#[derive(Encode, Decode, Clone, Copy, PartialEq, Eq, Debug, TypeInfo, MaxEncodedLen)]
+// The `DecodeWithMemTracking` bound is required because `BoardRole` now appears
+// in `Event::MonetaryAuthorityProposed`. Events must satisfy it under the current
+// SDK; without it the derive fails with a trait-bound error at the event site,
+// not here, which makes the cause easy to misread.
+#[derive(
+    Encode,
+    Decode,
+    codec::DecodeWithMemTracking,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Debug,
+    TypeInfo,
+    MaxEncodedLen,
+)]
 #[cfg_attr(feature = "std", derive(Serialize, Deserialize))]
 pub enum BoardRole {
     /// Founder - Strategic lead and innovation oversight
@@ -686,6 +701,29 @@ pub enum BoardRole {
     /// **Appointment**: Council or Root (permanent)
     /// **Max Count**: 1
     CultureEthicsAdvisor,
+
+    /// Central Bank Governor - Monetary authority oversight
+    ///
+    /// **Responsibilities**:
+    /// - bBZD reserve backing attestation (`update_reserves`)
+    /// - Minting authorization (`set_minter_authorization`)
+    /// - Monetary policy proposals to the Foundation Board
+    /// - Joint oversight of the treasury with the FSC Representative
+    ///
+    /// **Appointment**: FSC or Root (permanent)
+    /// **Max Count**: 1
+    ///
+    /// **Delegation**: The seat is held by an account, and governance resolves
+    /// members by account (`CouncilMembers::<T>::get`). So the holder can issue a
+    /// `proxy` scoped to `Governance` and let a staff member act for the seat
+    /// while the councils still see the holder's account. Where FSC and Central
+    /// Bank must both approve rather than one delegating, use `multisig`.
+    ///
+    /// **Encoding note**: appended last on purpose. SCALE encodes this enum by
+    /// variant index, and `CouncilMember.role` is stored in `CouncilMembers`;
+    /// inserting a variant anywhere but the end would reindex the existing
+    /// seats and silently rewrite who holds which role.
+    CentralBankGovernor,
 }
 
 impl BoardRole {
@@ -699,6 +737,7 @@ impl BoardRole {
             Self::CitizenDelegate => "Citizen Delegate",
             Self::SecurityAuditor => "Security Auditor",
             Self::CultureEthicsAdvisor => "Culture & Ethics Advisor",
+            Self::CentralBankGovernor => "Central Bank Governor",
         }
     }
 
@@ -722,6 +761,7 @@ impl BoardRole {
             Self::CitizenDelegate => 5,
             Self::SecurityAuditor => 2,
             Self::CultureEthicsAdvisor => 1,
+            Self::CentralBankGovernor => 1,
         }
     }
 }
@@ -2030,6 +2070,36 @@ pub mod pallet {
     pub type BoardComposition<T: Config> =
         StorageMap<_, Blake2_128Concat, BoardRole, u32, ValueQuery>;
 
+    /// The account that acts as the joint monetary authority.
+    ///
+    /// Set only after **both** the `FSCRepresentative` seat and the
+    /// `CentralBankGovernor` seat have approved the same account — see
+    /// [`Call::propose_monetary_authority`] and
+    /// [`Call::approve_monetary_authority`]. The runtime's `MonetaryOrigin`
+    /// accepts only this account, so `update_reserves` and
+    /// `set_minter_authorization` cannot run on one seat's word alone.
+    ///
+    /// The intended value is a 2-of-2 `pallet_multisig` account whose signatories
+    /// are the two seat holders. The runtime cannot verify that from storage —
+    /// `pallet_multisig` keeps approvals, not the signatory list, and the account
+    /// id is a one-way derivation of `(signatories, threshold)`. The two-seat
+    /// approval below is what makes the designation verifiable instead.
+    #[pallet::storage]
+    pub type MonetaryAuthority<T: Config> = StorageValue<_, T::AccountId, OptionQuery>;
+
+    /// A monetary-authority account awaiting the second seat's approval.
+    ///
+    /// Holds the proposed account, **which account proposed it**, and which seat
+    /// that account holds. The approver must hold the complementary seat, and the
+    /// event can then name both signers without re-deriving anything from council
+    /// state that may have changed in between.
+    #[pallet::storage]
+    pub type PendingMonetaryAuthority<T: Config> = StorageValue<
+        _,
+        (T::AccountId, T::AccountId, BoardRole),
+        OptionQuery,
+    >;
+
     #[pallet::storage]
     /// Term expiry queue for automatic rotation
     pub type TermExpiryQueue<T: Config> = StorageMap<
@@ -3077,6 +3147,21 @@ pub mod pallet {
             who: T::AccountId,
             amount: BalanceOf<T>,
         },
+
+        /// One seat proposed a monetary-authority account; it now needs the
+        /// other seat's approval.
+        MonetaryAuthorityProposed {
+            proposed: T::AccountId,
+            proposer: T::AccountId,
+            proposer_role: BoardRole,
+        },
+
+        /// Both seats approved, so the proposal is now the live authority.
+        MonetaryAuthoritySet {
+            authority: T::AccountId,
+            fsc: T::AccountId,
+            central_bank: T::AccountId,
+        },
     }
 
     #[pallet::error]
@@ -3386,6 +3471,29 @@ pub mod pallet {
         /// so a mistyped declaration became a different emergency than the caller
         /// asked for — and `Other` is the one type with no documented meaning.
         InvalidEmergencyType,
+
+        // ===== MONETARY AUTHORITY CO-SIGNATURE =====
+        /// The caller does not hold one of the two monetary seats.
+        ///
+        /// Monetary authority is held jointly by `FSCRepresentative` and
+        /// `CentralBankGovernor`; no other role may propose, approve, or clear it.
+        NotAMonetarySeat,
+
+        /// The approving account holds the same seat that proposed.
+        ///
+        /// This is the whole point of the two-call design: a single seat approving
+        /// its own proposal is exactly the control that is missing, so it is
+        /// rejected rather than tolerated.
+        MustBeComplementarySeat,
+
+        /// No proposal is outstanding for the caller to approve.
+        NoPendingMonetaryAuthority,
+
+        /// The approval names a different account than the pending proposal.
+        ///
+        /// Silently treating these as the same would let the second seat redirect
+        /// the authority to an account the first seat never agreed to.
+        MonetaryAuthorityMismatch,
     }
 
     #[pallet::call]
@@ -4304,6 +4412,7 @@ pub mod pallet {
                 4 => BoardRole::CitizenDelegate,
                 5 => BoardRole::SecurityAuditor,
                 6 => BoardRole::CultureEthicsAdvisor,
+                7 => BoardRole::CentralBankGovernor,
                 _ => return Err(Error::<T>::InvalidBoardRole.into()),
             };
 
@@ -4413,6 +4522,7 @@ pub mod pallet {
                 BoardRole::CitizenDelegate => 4,
                 BoardRole::SecurityAuditor => 5,
                 BoardRole::CultureEthicsAdvisor => 6,
+                BoardRole::CentralBankGovernor => 7,
             };
 
             Self::deposit_event(Event::BoardMemberRemoved {
@@ -7139,9 +7249,124 @@ pub mod pallet {
             Self::deposit_event(Event::ConvictionBondReleased { who, amount: bond });
             Ok(())
         }
+
+        // ── Monetary authority: two seats, both must agree ────────────────────
+
+        /// Propose the account that will hold monetary authority. First signature.
+        ///
+        /// Callable only by a holder of `FSCRepresentative` or
+        /// `CentralBankGovernor`. The proposal records **which** seat signed it so
+        /// [`Call::approve_monetary_authority`] can demand the other one.
+        ///
+        /// The intended argument is a 2-of-2 `pallet_multisig` account whose
+        /// signatories are the two seat holders. This call does not verify that
+        /// (it cannot — see [`MonetaryAuthority`]); it establishes that both
+        /// seats agreed on the account.
+        ///
+        /// Proposing again replaces the pending proposal, so a stale proposal
+        /// cannot block a new one. Root may not propose: monetary authority is a
+        /// two-seat control, and letting Root bootstrap it would create exactly
+        /// the single-point override this design exists to remove.
+        #[pallet::call_index(47)]
+        #[pallet::weight(T::WeightInfo::add_board_member())]
+        pub fn propose_monetary_authority(
+            origin: OriginFor<T>,
+            authority: T::AccountId,
+        ) -> DispatchResult {
+            let who = ensure_signed(origin)?;
+            let proposer_role = Self::monetary_seat_of(&who)?;
+
+            PendingMonetaryAuthority::<T>::put((authority.clone(), who.clone(), proposer_role));
+
+            Self::deposit_event(Event::MonetaryAuthorityProposed {
+                proposed: authority,
+                proposer: who,
+                proposer_role,
+            });
+            Ok(())
+        }
+
+        /// Approve a pending monetary-authority proposal. Second signature.
+        ///
+        /// The caller must hold **the other** monetary seat. Approving with the
+        /// same seat that proposed is rejected with
+        /// [`Error::MustBeComplementarySeat`] — otherwise one seat could do both
+        /// halves and the co-signature requirement would be decorative.
+        ///
+        /// `authority` must equal the pending proposal, so the second seat cannot
+        /// redirect the authority to an account the first seat never saw.
+        #[pallet::call_index(48)]
+        #[pallet::weight(T::WeightInfo::add_board_member())]
+        pub fn approve_monetary_authority(
+            origin: OriginFor<T>,
+            authority: T::AccountId,
+        ) -> DispatchResult {
+            let who = ensure_signed(origin)?;
+            let approver_role = Self::monetary_seat_of(&who)?;
+
+            let (pending, proposer, proposer_role) =
+                PendingMonetaryAuthority::<T>::get().ok_or(Error::<T>::NoPendingMonetaryAuthority)?;
+
+            ensure!(
+                approver_role != proposer_role,
+                Error::<T>::MustBeComplementarySeat
+            );
+            ensure!(
+                pending == authority,
+                Error::<T>::MonetaryAuthorityMismatch
+            );
+
+            MonetaryAuthority::<T>::put(authority.clone());
+            PendingMonetaryAuthority::<T>::kill();
+
+            // Name both signers explicitly so a reader does not have to resolve
+            // roles against historical council state to learn who agreed.
+            let (fsc, central_bank) = if proposer_role == BoardRole::FSCRepresentative {
+                (proposer, who)
+            } else {
+                (who, proposer)
+            };
+
+            Self::deposit_event(Event::MonetaryAuthoritySet {
+                authority,
+                fsc,
+                central_bank,
+            });
+            Ok(())
+        }
     }
 
     impl<T: Config> Pallet<T> {
+        /// The monetary seat held by `account`, or an error if it holds neither.
+        ///
+        /// Reads the stored role rather than an index so a seat re-assignment
+        /// takes effect immediately, with no second place to update.
+        fn monetary_seat_of(account: &T::AccountId) -> Result<BoardRole, DispatchError> {
+            let member = CouncilMembers::<T>::get(account).ok_or(Error::<T>::NotAMonetarySeat)?;
+            match member.role {
+                role @ (BoardRole::FSCRepresentative | BoardRole::CentralBankGovernor) => Ok(role),
+                _ => Err(Error::<T>::NotAMonetarySeat.into()),
+            }
+        }
+
+        /// Account currently holding `role`, if any.
+        ///
+        /// Bounded by `MaxCouncilMembers` via `MaxCandidatesPerElection`, the same
+        /// bound `total_council_weight` uses.
+        #[allow(dead_code)]
+        fn monetary_seat_holder(role: BoardRole) -> Option<T::AccountId> {
+            let max_council = T::MaxCandidatesPerElection::get() as usize;
+            CouncilMembers::<T>::iter()
+                .take(max_council)
+                .find(|(_, member)| member.role == role)
+                .map(|(account, _)| account)
+        }
+
+        /// The live monetary authority account, if both seats have agreed one.
+        pub fn monetary_authority() -> Option<T::AccountId> {
+            MonetaryAuthority::<T>::get()
+        }
+
         /// Calculate total council voting weight
         ///
         /// DOS-018: This helper iterates up to MaxCandidatesPerElection (200) council

@@ -173,6 +173,11 @@ impl pallet_economy::Config for Test {
     type WeightInfo = crate::SubstrateWeight<Test>;
     type MaxSupply = MaxSupply;
     type GovernanceOrigin = EnsureRootOrHalfCouncil;
+    // The pallet mock tests pallet behaviour, not the runtime's two-seat
+    // co-signature policy, so it reuses the same permissive origin. The policy
+    // itself is exercised at the runtime level via `MonetaryAuthorityOrigin`
+    // plus the governance pallet's propose/approve tests.
+    type MonetaryOrigin = EnsureRootOrHalfCouncil;
     type Oracle = MockOracleProvider;
     type MaxMintPerBlock = ConstU32<5>;
     type PublicGoodsTreasury = PublicGoodsTreasuryAccount;

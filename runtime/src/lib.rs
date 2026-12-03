@@ -1867,6 +1867,54 @@ pub type GovernanceCouncilSuperMajority = EitherOfDiverse<
     EnsureProportionMoreThan<AccountId, GovernanceCouncilInstance, 2, 3>,
 >;
 
+/// Origin for monetary-authority actions — reserve attestation and minter
+/// authorization on the economy pallet.
+///
+/// Accepts only the account that **both** monetary seats have agreed on
+/// (`Governance::monetary_authority()`): the `FSCRepresentative` proposes, the
+/// `CentralBankGovernor` approves, or the reverse. In practice that account is a
+/// 2-of-2 `pallet_multisig`, so the two seats co-sign the resulting call through
+/// `pallet_multisig`, which already enforces threshold and replay protection.
+///
+/// Deliberately **not** an `EitherOfDiverse` with `Root`, unlike the council
+/// origins above. Those gate political decisions, where a root override is the
+/// standard escape hatch. This gates the bBZD backing invariant, and a root
+/// bypass would reinstate exactly the single-signature control that the two-seat
+/// approval exists to remove. Root can still change this type through a runtime
+/// upgrade — but that is a visible, ratified act, not a quiet extrinsic.
+///
+/// While no account has been approved, every monetary call fails closed with
+/// `BadOrigin`. That is intended: an unconfigured monetary authority must not
+/// behave like an unconstrained one.
+pub struct MonetaryAuthorityOrigin;
+
+impl frame_support::traits::EnsureOrigin<RuntimeOrigin> for MonetaryAuthorityOrigin {
+    type Success = AccountId;
+
+    fn try_origin(origin: RuntimeOrigin) -> Result<Self::Success, RuntimeOrigin> {
+        // `RuntimeOrigin` is not `Copy`, and both failure paths need to hand it
+        // back. Keep one clone for the rejections and consume the original.
+        let rejected = origin.clone();
+        let who = match frame_system::ensure_signed(origin) {
+            Ok(who) => who,
+            Err(_) => return Err(rejected),
+        };
+        match Governance::monetary_authority() {
+            Some(authority) if authority == who => Ok(who),
+            _ => Err(rejected),
+        }
+    }
+
+    /// Benchmarks need an origin that passes. There is no guaranteed-pass origin
+    /// here — the authority is set by two seats at runtime — so this returns
+    /// `Err`, which makes the benchmark skip any call gated on it rather than
+    /// silently measuring a `BadOrigin` path.
+    #[cfg(feature = "runtime-benchmarks")]
+    fn try_successful_origin() -> Result<RuntimeOrigin, ()> {
+        Err(())
+    }
+}
+
 // ==================== END PHASE 0 COLLECTIVES ====================
 
 /// Calls a contract account may dispatch through the runtime (M-6).
@@ -1916,6 +1964,10 @@ impl pallet_belize_economy::Config for Runtime {
     type WeightInfo = pallet_belize_economy::SubstrateWeight<Runtime>;
     type MaxSupply = MaxDallaSupply;
     type GovernanceOrigin = GovernanceCouncilMajority;
+    // Monetary actions (reserve attestation, minter authorization) need the FSC
+    // and Central Bank seats to agree, not a council majority. See
+    // `MonetaryAuthorityOrigin`.
+    type MonetaryOrigin = MonetaryAuthorityOrigin;
     type Oracle = EconomyOracleProvider;
     type MaxMintPerBlock = ConstU32<3>;
 
