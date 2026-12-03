@@ -1553,6 +1553,18 @@ pub mod pallet {
         }
 
         /// Get merchant reward rate
+        ///
+        /// **Not money.** This returns a percentage from
+        /// `MerchantCategory::reward_percentage` and nothing pays it out: there is
+        /// no treasury transfer and no caller anywhere in the runtime. A merchant
+        /// is paid the full amount by `Economy::process_tourism_payment`; the
+        /// *tourist* receives the subsidy, at rates from
+        /// `Economy::get_tourism_incentive_rate`, which is a different table.
+        ///
+        /// Do not wire this to a second treasury payout without doing the
+        /// arithmetic first: paying both tables on one transaction is an 8–16%
+        /// subsidy from the treasury per payment. If a merchant-side incentive is
+        /// wanted, it should replace part of the tourist side, not add to it.
         pub fn get_merchant_reward_rate(merchant: &T::AccountId) -> Option<u8> {
             Self::get_merchant_category(merchant).map(|cat| cat.reward_percentage())
         }

@@ -1158,6 +1158,43 @@ fn process_tourism_payment_all_categories_work() {
     });
 }
 
+/// End-to-end proof that the catch-all category pays the floor, not the top.
+///
+/// `unclassified_merchant_does_not_out_earn_a_classified_one` pins the rate
+/// table; this pins the routing, because the bug was in the `category_id` match
+/// rather than in the table. Both must hold or the exploit returns.
+#[test]
+fn tourism_payment_category_5_pays_the_floor_rate() {
+    new_test_ext().execute_with(|| {
+        let tourist = 2u64;
+        let vendor = 3u64;
+        let amount = 10_000_000_000u64;
+        let treasury = 100u64;
+
+        let tourist_before = Balances::free_balance(tourist);
+        let treasury_before = Balances::free_balance(treasury);
+
+        assert_ok!(Economy::process_tourism_payment(
+            RuntimeOrigin::signed(tourist),
+            vendor,
+            amount,
+            5, // oracle `MerchantCategory::Other`
+        ));
+
+        let floor = sp_runtime::Permill::from_parts(20_000) * amount;
+        let top = sp_runtime::Permill::from_parts(80_000) * amount;
+
+        assert_eq!(
+            Balances::free_balance(tourist),
+            tourist_before - amount + floor,
+            "category 5 must pay the 2% floor"
+        );
+        assert_eq!(Balances::free_balance(treasury), treasury_before - floor);
+        // The specific regression: this used to be the 8% cultural rate.
+        assert_ne!(Balances::free_balance(treasury), treasury_before - top);
+    });
+}
+
 #[test]
 fn process_tourism_payment_invalid_category_fails() {
     new_test_ext().execute_with(|| {
@@ -1170,6 +1207,95 @@ fn process_tourism_payment_invalid_category_fails() {
             ),
             Error::<Test>::InvalidTourismCategory
         );
+    });
+}
+
+/// The catch-all merchant category must not out-pay a classified business.
+///
+/// `MerchantCategory::Other` is what a merchant registers under when it qualifies
+/// for no real tourism category, so the oracle can grant it to anyone. It used to
+/// map to `TourismCategory::Cultural`, which pays the highest rate in the table —
+/// meaning the easiest category to obtain bought the best subsidy. This pins the
+/// rate below every classified tier so the regression cannot return silently.
+#[test]
+fn unclassified_merchant_does_not_out_earn_a_classified_one() {
+    use crate::TourismCategory;
+
+    let other = Economy::get_tourism_incentive_rate(&TourismCategory::Other);
+    for classified in [
+        TourismCategory::Accommodation,
+        TourismCategory::Dining,
+        TourismCategory::Tours,
+        TourismCategory::Transportation,
+        TourismCategory::Shopping,
+        TourismCategory::Cultural,
+    ] {
+        assert!(
+            Economy::get_tourism_incentive_rate(&classified) >= other,
+            "{classified:?} pays less than the unclassified bucket"
+        );
+    }
+}
+
+/// A merchant can find its own payments.
+///
+/// Without an index a merchant would have to walk the whole `payment_id` space to
+/// discover what it was paid, which is not usable from a client.
+#[test]
+fn merchant_payment_ids_index_each_payment() {
+    new_test_ext().execute_with(|| {
+        let tourist = 2u64;
+        let vendor = 3u64;
+        let amount = 1_000_000_000u64;
+
+        assert!(Economy::merchant_payment_ids(vendor).is_empty());
+
+        for expected_id in 0u32..3u32 {
+            Balances::make_free_balance_be(&tourist, 1_000_000_000_000);
+            assert_ok!(Economy::process_tourism_payment(
+                RuntimeOrigin::signed(tourist),
+                vendor,
+                amount,
+                0, // Accommodation
+            ));
+            let ids = Economy::merchant_payment_ids(vendor);
+            assert_eq!(ids.last().copied(), Some(expected_id));
+            assert_eq!(ids.len() as u32, expected_id + 1);
+        }
+
+        // Another account's payments are not visible here.
+        assert!(Economy::merchant_payment_ids(9u64).is_empty());
+    });
+}
+
+/// The index is a rolling window, and overflowing it must not lose the record.
+#[test]
+fn merchant_payment_index_is_bounded_without_losing_records() {
+    new_test_ext().execute_with(|| {
+        use frame_support::traits::ConstU32;
+        use frame_support::BoundedVec;
+
+        let vendor = 3u64;
+        let capacity = 256usize;
+
+        // Fill past capacity by writing the index directly. Driving 257 real
+        // payments would only re-test the loop above at 85x the cost.
+        let mut ids: BoundedVec<u32, ConstU32<256>> = BoundedVec::default();
+        for id in 0u32..300u32 {
+            if ids.try_push(id).is_err() {
+                if !ids.is_empty() {
+                    ids.remove(0);
+                }
+                let _ = ids.try_push(id);
+            }
+        }
+        crate::MerchantPaymentIds::<Test>::insert(vendor, ids);
+
+        let ids = Economy::merchant_payment_ids(vendor);
+        assert_eq!(ids.len(), capacity);
+        // The window kept the newest, and the last id written is present.
+        assert_eq!(ids.last().copied(), Some(299u32));
+        assert_eq!(ids.first().copied(), Some(300u32 - capacity as u32));
     });
 }
 

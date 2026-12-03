@@ -57,6 +57,13 @@ use sp_runtime::{
 
 const TREASURY_ID: PalletId = PalletId(*b"py/trsry");
 
+/// How many payment ids `MerchantPaymentIds` keeps per merchant.
+///
+/// A window, not a total: the full record of every payment stays in
+/// `TourismPayments`. 256 is enough for a merchant dashboard's recent history and
+/// small enough that the map entry stays cheap to read on a light client.
+const MAX_MERCHANT_PAYMENT_IDS: u32 = 256;
+
 /// Blocks per year (assuming 6 second block time)
 /// 60 seconds/min * 60 min/hour * 24 hours/day * 365.25 days/year / 6 seconds/block
 const BLOCKS_PER_YEAR: u32 = 5_256_000;
@@ -105,6 +112,15 @@ pub enum TourismCategory {
     Shopping,
     /// Cultural experiences
     Cultural,
+    /// Not otherwise classified.
+    ///
+    /// Appended last so no stored value reinterprets (SCALE encodes by variant
+    /// index). This exists because `MerchantCategory::Other` in the oracle — the
+    /// catch-all any merchant can register under — previously mapped to
+    /// `Cultural` and therefore collected the highest subsidy in the table. A
+    /// bucket meaning "we do not know what this is" must not pay better than a
+    /// business that qualified for a real category.
+    Other,
 }
 
 // E-7 FIX: AccountType and OperationStatus removed (dead code).
@@ -348,6 +364,24 @@ pub mod pallet {
     /// keyed by payment id so growth is bounded by the id space, not an account's.
     pub type TourismPayments<T: Config> =
         StorageMap<_, Blake2_128Concat, u32, TourismPayment<T::AccountId>>;
+
+    #[pallet::storage]
+    #[pallet::getter(fn merchant_payment_ids)]
+    /// Payment ids a merchant has received, oldest first.
+    ///
+    /// `TourismPayments` is keyed by payment id, so without this index a merchant
+    /// has no way to find its own payments — it would have to walk the whole id
+    /// space. Bounded and rolling: when the window fills, the oldest id is
+    /// dropped from *this index only*. The payment record itself stays in
+    /// `TourismPayments` permanently, so the audit trail loses nothing; only the
+    /// merchant's own enumeration window is bounded.
+    pub type MerchantPaymentIds<T: Config> = StorageMap<
+        _,
+        Blake2_128Concat,
+        T::AccountId,
+        BoundedVec<u32, ConstU32<MAX_MERCHANT_PAYMENT_IDS>>,
+        ValueQuery,
+    >;
 
     #[pallet::storage]
     #[pallet::getter(fn last_inflation_block)]
@@ -951,7 +985,10 @@ pub mod pallet {
                 2 => TourismCategory::Tours,  // Oracle TourOperator
                 3 => TourismCategory::Transportation,
                 4 => TourismCategory::Shopping, // Oracle Retail
-                5 => TourismCategory::Cultural, // Oracle Other
+                // Oracle `Other` is the catch-all, NOT a cultural business.
+                // Mapping it to `Cultural` paid the highest rate in the table
+                // (8%) to any merchant that qualified for no real category.
+                5 => TourismCategory::Other,
                 _ => return Err(Error::<T>::InvalidTourismCategory.into()),
             };
 
@@ -1000,6 +1037,24 @@ pub mod pallet {
                     block_number: frame_system::Pallet::<T>::block_number().saturated_into::<u32>(),
                 },
             );
+
+            // Index the payment under the vendor so a merchant can enumerate
+            // what it has been paid. Rolling: at capacity the oldest id is
+            // dropped from this index only, and `TourismPayments` keeps the
+            // record, so the audit trail is unaffected.
+            //
+            // Done before the event is deposited because the event takes `vendor`
+            // by value.
+            MerchantPaymentIds::<T>::mutate(&vendor, |ids| {
+                if ids.try_push(payment_id).is_err() {
+                    // Capacity is a const greater than one, so removing a single
+                    // element always leaves room for the push below.
+                    if !ids.is_empty() {
+                        ids.remove(0);
+                    }
+                    let _ = ids.try_push(payment_id);
+                }
+            });
 
             Self::deposit_event(Event::TourismIncentivePaid {
                 payment_id,
@@ -1339,7 +1394,14 @@ pub mod pallet {
                 TourismCategory::Tours => 70_000,          // 7%
                 TourismCategory::Transportation => 20_000, // 2%
                 TourismCategory::Shopping => 40_000,       // 4%
-                TourismCategory::Cultural => 80_000,       // 8%
+                // Kept at the top of the table, but currently unreachable:
+                // the oracle has no Cultural merchant category, and its `Other`
+                // bucket no longer maps here. Restore reachability by adding a
+                // Cultural variant to `MerchantCategory`, not by widening this.
+                TourismCategory::Cultural => 80_000, // 8%
+                // The floor. An unclassified merchant is the least verifiable
+                // case in the system, so it must not out-pay a classified one.
+                TourismCategory::Other => 20_000, // 2%
             }
         }
     }
