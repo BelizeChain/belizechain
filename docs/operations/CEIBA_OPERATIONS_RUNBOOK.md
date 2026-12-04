@@ -305,8 +305,12 @@ docker compose -f docker-compose.ceiba.yml --env-file .env restart nginx
 
 The current Phase 2 backup/restore drill plan is
 `docs/operations/CEIBA_BACKUP_RESTORE_DRILL_2026-05-02.md`. Use that drill
-for chain data, Postgres, service volumes, and compose/env state. The short
-commands below are only the minimal chain-data fallback.
+for Postgres, service volumes, and compose/env state. The **chain-data leg is now
+proven on the live node**: the 2026-12-04 drill booted a nightly archive in
+isolation and then restored it over `/data/chain` with a `.pre-restore.<stamp>`
+rollback copy — see the ops log below. The short commands here are only the
+minimal chain-data fallback; the archive format is produced by
+`deploy/backup-chain.sh` and verified by `deploy/verify-chain-backup.sh`.
 
 ### Backup
 
@@ -860,3 +864,45 @@ scripts/upgrade-runtime.py /data/upgrade-112/onchain-code-111.wasm \
 ⚠️ `upgrade-runtime.py` has **no default RPC** — always pass `--rpc` explicitly.
 The genesis runtime inside `testnet-spec.json` is still **107**; a future
 re-genesis boots at 107 and upgrades forward.
+
+---
+
+## Ops Log — 2026-12-04: Ceiba re-rack and first live restore drill
+
+**Re-rack.** The host was powered off 2026-12-04 21:16 UTC for hardware work and
+booted 23:09 UTC. All 21 containers returned on `restart: unless-stopped` with no
+intervention; the chain resumed authoring from block 847,492 within 30 s. Post-boot
+checks passed: 0 failed units, 0 exited containers, Prometheus 11/11 targets up,
+0 firing alerts, live-actions smoke PASS 7 / FAIL 0, fresh backup `success`.
+
+**Drill.** The archive is produced by `deploy/backup-chain.sh`, which stops the node
+for a consistent RocksDB copy (`STOP_NODE=1`) and writes a manifest beside the tar.
+
+1. Fresh archive `chain_20261204_233751.tar.zst` (412 M) — head **847786**,
+   finalized 847784, spec **129**, genesis `0xb2664568…b5ef`.
+2. `deploy/verify-chain-backup.sh <archive>` **PASS** — extracted to `/tmp`,
+   booted with **0 peers / no mDNS / no telemetry** on `127.0.0.1:19955`, opened at
+   847786 and authored **847786 → 847788**. This is the check that catches a
+   backup which boots but never authors.
+3. Live swap with the node stopped:
+   `/data/chain` → `/data/chain.pre-restore.20261204-233751`;
+   archive extracted to `/data/chain`; `chown -R 1000:1000`; node started.
+   The archived `testnet-spec.json` was byte-identical to the live spec
+   (sha256 `381bec89…82cb0` on both).
+4. Verification after restore: block 847786 hashes **`0xeed388650f87c8b6…d637db6e`**
+   both before and after the swap; chain `Jade`; genesis unchanged; spec 129;
+   `authoring preflight` matched **BABE 1/1 and GRANDPA 1/1**; epoch duration 300,
+   1 authority; finalized head advancing. The parent hash of the first re-authored
+   block (847787) is the restored 847786 hash.
+
+**Blast radius, measured.** Head regressed **847793 → 847786** — 7 blocks
+(847787–847793) were re-authored with different hashes. The indexer reconnected
+silently and reported `lag_blocks 0`; explorer/indexer consumers see a 7-block
+reorg. The pre-restore copy is retained at
+`/data/chain.pre-restore.20261204-233751` (481 M) and can be deleted after 24 h of
+stable operation.
+
+**Rollback if a restore fails:** stop `ceiba-node`, move the restored `/data/chain`
+aside as `chain.failed-restore.<stamp>`, move `chain.pre-restore.<stamp>` back to
+`/data/chain`, then `docker compose -f docker-compose.ceiba.yml --env-file .env up -d
+ceiba-node`.

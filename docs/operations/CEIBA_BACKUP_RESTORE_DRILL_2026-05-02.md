@@ -1,5 +1,11 @@
 # Ceiba Backup Restore Drill - 2026-05-02
 
+> ⚠️ **Historical plan.** The chain-data leg was executed against the live node on
+> **2026-12-04** — see `CEIBA_OPERATIONS_RUNBOOK.md` §"Ops Log — 2026-12-04: Ceiba
+> re-rack and first live restore drill" for the verified procedure and results.
+> This document remains the plan for the non-chain surfaces (Postgres, service
+> volumes, compose/env state).
+
 Status: Phase 2 drill plan with read-only preflight completed
 Host: `ceiba` at `100.81.45.25` over Tailscale
 Compose path: `/opt/belizechain`
