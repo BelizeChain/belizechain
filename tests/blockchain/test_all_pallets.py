@@ -821,12 +821,14 @@ class TestLandLedgerPallet:
         self, blockchain_connection, submit_extrinsic, identity_kyc, alice_keypair,
         fund_account,
     ):
-        """An L1 Identity holder can register a parcel.
+        """An L1 Identity holder with recorded residency can register a parcel.
 
         `register_property` reserves `RegistrationDeposit` — 100 DALLA, exactly a
-        dev account's starting balance — so it must be funded first.
+        dev account's starting balance — so it must be funded first. It also
+        gates on residency, not just KYC: a verified holder with no
+        `ResidencyOf` record is refused `OwnerNotBelizean`.
         """
-        identity_kyc(alice_keypair, 1)
+        identity_kyc(alice_keypair, 1, residency="Citizen")
         fund_account(alice_keypair, 500 * 1_000_000_000_000)
 
         import random

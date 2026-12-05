@@ -877,6 +877,11 @@ def identity_kyc(
     those pallets, which is why tests that seeded only the oracle skipped.
 
     `IssuerBondAmount` defaults to 0, so authorising an issuer needs no bond.
+
+    Pass `residency="Citizen"` (or `"Resident"`) when the test also touches a
+    land-holding gate. Those gates read `ResidencyOf`, which `register_property`
+    checks *after* KYC, so an account with valid attestations and no recorded
+    residency fails `OwnerNotBelizean` — not `KycNotVerified`.
     """
     import hashlib
 
@@ -960,12 +965,38 @@ def identity_kyc(
                 f"{call} failed for {account.ss58_address}: {message}"
             )
 
-    def _identity_kyc(account: Keypair, level: int = 1) -> None:
+    def _set_residency(account: Keypair, residency: str) -> None:
+        """Record the residency the land-holding gates read.
+
+        `ResidencyOrigin` is `PassportIssuerOrRoot`, so the seated passport
+        issuer can write this — the same route a real signup takes, and the
+        reason residency is not folded into the KYC ladder. A passport proves
+        identity; it does not prove the right to hold Belizean land, so
+        `register_property` asks for both.
+        """
+        _ensure_issuer(ATTRIBUTE_PASSPORT)
+        receipt = submit_extrinsic(
+            "Identity",
+            "set_residency",
+            {"account": account.ss58_address, "residency": residency},
+            issuer,
+        )
+        if not receipt.is_success:
+            raise AssertionError(
+                f"set_residency({residency}) failed for {account.ss58_address}: "
+                f"{receipt.error_message}"
+            )
+
+    def _identity_kyc(
+        account: Keypair, level: int = 1, residency: str | None = None
+    ) -> None:
         if level not in _ATTRIBUTES_BY_LEVEL:
             raise ValueError(f"level must be 1..3, got {level}")
         _ensure_registered(account)
         for attribute in _ATTRIBUTES_BY_LEVEL[level]:
             _issue(account, attribute)
+        if residency is not None:
+            _set_residency(account, residency)
 
     return _identity_kyc
 

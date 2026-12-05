@@ -104,6 +104,13 @@ class TestDistrictElectionGuardrails:
 class TestDistrictElectionLifecycle:
     """Start -> register -> vote -> wait -> finalize, on one fresh district."""
 
+    # Two election windows must be waited out in real blocks: 7 for
+    # registration and 10 for voting, 17 x 6s = 102s of pure waiting before a
+    # single extrinsic is counted. The ~25 calls around them (3 x verify_kyc,
+    # start, 2 registrations, 3 votes, finalize plus reads) cost the rest. The
+    # workflow's global --timeout=180 therefore cannot fit this test by
+    # construction — it failed at exactly 180s, not because anything hung.
+    @pytest.mark.timeout(420)
     def test_full_election_cycle(
         self,
         submit_sudo_extrinsic,
