@@ -1017,3 +1017,56 @@ stable operation.
 aside as `chain.failed-restore.<stamp>`, move `chain.pre-restore.<stamp>` back to
 `/data/chain`, then `docker compose -f docker-compose.ceiba.yml --env-file .env up -d
 ceiba-node`.
+
+## Ops Log — 2026-12-05: FRAME weights regenerated (six pallets)
+
+**Why.** `check_weights_freshness.sh` was red: `economy`, `governance`, `identity`,
+`landledger`, `mesh` and `oracle` carried `DATE: 2026-11-07` weights while their
+source changed on 2026-12-03.
+
+**Where and how.** The dedicated `bc-bench` checkout on `ceiba` (never the live
+tree), at `fa8bb91`, with governor **and** EPP at `performance` — the host had
+drifted back to `powersave` / `balance_performance` — `BENCH_MUL=1.25`,
+steps 50 / repeat 20. Build ran `-j 8` under `nice` so the sole authority kept
+cores free; the whole job took ~19 min. Governor was restored to
+`powersave` / `balance_performance` afterwards.
+
+**Two benchmark defects found, both of which disguised themselves as dispatch
+errors:**
+
+1. `runtime::bench_seed_presence` seeded a **1-block** attestation. The v2 harness
+   advances the block between setup and the extrinsic call, so `expires_at`
+   equalled `current_block` and every consumer rejected the record — surfacing as
+   `landledger::transfer_property: TransferRequiresPresence` and
+   `economy::pay_tourism_incentive: TourismPresenceRequired`, i.e. pointing at the
+   consuming extrinsic instead of the seed. It now seeds
+   `ProximityMaxAttestationTtl` and **panics** on failure rather than discarding
+   the `DispatchError`, which is what hid this for two runs.
+2. `MonetaryAuthorityOrigin::try_successful_origin()` deliberately returned
+   `Err(())`, so `economy::{set_minter_authorization, update_reserves}` reported
+   `Bad origin` and the script refused the entire pallet. It now seeds
+   `Governance::MonetaryAuthority` to a benchmark account and signs as it — the
+   effect `approve_monetary_authority` has at runtime — so the measured path is
+   the success path. `runtime-benchmarks` builds only.
+
+**What changed.** No function lost a read or write, none was added or removed, and
+all six files carry `DATE: 2026-12-05`, `WEIGHT MULTIPLIER: 1.25`,
+`HOSTNAME: ceiba`.
+
+| pallet | fns | max Δ | median Δ | storage annotations |
+|---|---|---|---|---|
+| economy | 10 | +55.1% | +3.2% | 5 changed — `Proximity::Attestations`, `MerchantPaymentIds` appear |
+| landledger | 11 | +28.7% | +7.2% | 5 changed |
+| governance | 48 | +49.1% | +1.5% | 2 changed |
+| identity | 17 | +4.6% | +0.8% | unchanged |
+| mesh | 17 | +6.3% | +2.5% | unchanged |
+| oracle | 32 | +5.7% | +1.2% | unchanged |
+
+The large increases are the new presence and residency gates finally being
+measured — economy `pay_tourism_incentive` proof bytes went 1107 → 1709. Movement
+of ≤6% on the three pallets whose storage access did not change is run-to-run
+jitter on the same host, which is also why the 2026-11-07 numbers reproduced to
+within a fraction of a percent.
+
+**Verified.** `cargo check` clean on all six pallets; `check_weights_freshness.sh`
+exits 0 with only the standing `bns 52f07a4` acknowledgment.

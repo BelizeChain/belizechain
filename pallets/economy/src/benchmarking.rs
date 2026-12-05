@@ -3,6 +3,7 @@
 use super::*;
 use frame_benchmarking::v2::*;
 use frame_support::traits::Currency;
+use frame_support::traits::EnsureOrigin;
 use frame_system::RawOrigin;
 
 type BalanceOf<T> =
@@ -90,17 +91,21 @@ mod benchmarks {
     #[benchmark]
     fn set_minter_authorization() {
         let target: T::AccountId = account("minter", 0, 0);
+        let origin = T::MonetaryOrigin::try_successful_origin()
+            .expect("runtime must expose a monetary origin under runtime-benchmarks");
 
         #[extrinsic_call]
-        _(RawOrigin::Root, target, true);
+        _(origin, target, true);
     }
 
     #[benchmark]
     fn update_reserves() {
         let new_reserves: u128 = 10_000_000;
+        let origin = T::MonetaryOrigin::try_successful_origin()
+            .expect("runtime must expose a monetary origin under runtime-benchmarks");
 
         #[extrinsic_call]
-        _(RawOrigin::Root, new_reserves);
+        _(origin, new_reserves);
     }
 
     #[benchmark]

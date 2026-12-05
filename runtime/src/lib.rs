@@ -2055,13 +2055,18 @@ impl frame_support::traits::EnsureOrigin<RuntimeOrigin> for MonetaryAuthorityOri
         }
     }
 
-    /// Benchmarks need an origin that passes. There is no guaranteed-pass origin
-    /// here — the authority is set by two seats at runtime — so this returns
-    /// `Err`, which makes the benchmark skip any call gated on it rather than
-    /// silently measuring a `BadOrigin` path.
+    /// Benchmarks need an origin that passes, and the authority is set at
+    /// runtime by two seats, so a benchmark cannot come by one honestly. Seed
+    /// the account this origin signs as — the same effect `approve_monetary_
+    /// authority` has — so the measured path is the success path rather than a
+    /// `BadOrigin` rejection.
     #[cfg(feature = "runtime-benchmarks")]
     fn try_successful_origin() -> Result<RuntimeOrigin, ()> {
-        Err(())
+        use sp_runtime::traits::AccountIdConversion;
+
+        let who: AccountId = frame_support::PalletId(*b"bz/mntry").into_account_truncating();
+        pallet_belize_governance::MonetaryAuthority::<Runtime>::put(&who);
+        Ok(RuntimeOrigin::signed(who))
     }
 }
 
@@ -3072,6 +3077,12 @@ fn bench_seed_kyc(account: &AccountId, level: u8) {
 /// proximity maps directly: the storage shape (a nonce list plus a double map)
 /// is exactly the kind of thing a hand-rolled seed gets subtly wrong, and a
 /// benchmark that seeds impossible state measures nothing.
+///
+/// The TTL is the runtime maximum rather than `1`: the benchmark harness
+/// advances the block between setup and the extrinsic call, so an attestation
+/// whose `expires_at` lands on that next block is already unreadable when the
+/// call tries to consume it. Freshness is still bounded by the consumer's own
+/// `max_age`, so a long-lived attestation spent immediately is faithful.
 #[cfg(feature = "runtime-benchmarks")]
 fn bench_seed_presence(subject: &AccountId) {
     use pallet_belize_proximity::PresenceMethod;
@@ -3082,13 +3093,17 @@ fn bench_seed_presence(subject: &AccountId) {
     bench_seed_merchant(&witness, 0);
     bench_seed_kyc(subject, 1);
 
-    let _ = Proximity::attest_presence(
+    // A silent failure here surfaces as a downstream `...RequiresPresence`,
+    // which points at the consuming extrinsic instead of this seed.
+    if let Err(err) = Proximity::attest_presence(
         RuntimeOrigin::signed(witness),
         subject.clone(),
         PresenceMethod::InPersonTap,
         pallet_belize_mesh::types::BelizeDistrict::Belize,
-        1u32.into(),
-    );
+        ProximityMaxAttestationTtl::get(),
+    ) {
+        panic!("bench_seed_presence failed for {subject:?}: {err:?}");
+    }
 }
 
 #[cfg(feature = "runtime-benchmarks")]
