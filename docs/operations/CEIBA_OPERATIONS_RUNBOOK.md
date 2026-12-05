@@ -346,7 +346,29 @@ docker compose restart nginx
 - This runbook is the source of truth for current node operations.
 - Kubernetes and Azure deployment docs are legacy references unless explicitly reactivated.
 
-## Ops Log — 2026-12-05: Reef Full Node Synced; Promotion Blocked On Issuer Custody
+## Ops Log — 2026-12-05: Reef promotion attempted and rolled back (finality stall)
+
+Full write-up: [FINALITY_STALL_2026-12-05.md](FINALITY_STALL_2026-12-05.md).
+
+- Promoted reef to a second authority; the set rotated correctly at epoch 2860.
+- **Finality then froze for 73 minutes.** The 1/8-OCPU micro cast 73 precommits in 20
+  minutes; GRANDPA rounds timed out and both voters wedged at round 84.
+- Rolled back in three steps: purge reef's keys, wait two boundaries for the set to
+  revert, then `docker restart ceiba-node` — the restart is what actually cleared the
+  wedged voter. Finality was back to lag 2 within 36 seconds.
+- Current state: single authority (Ceiba), reef a synced full node (`Role: FULL`), reef's
+  validator account still holds its 1,000 DALLA stake and KYC L2.
+- **New alert: `ChainFinalityLagging`** (`best − finalized > 25` for 10 min). The 73-minute
+  freeze fired nothing, because every existing check watches head height and head height
+  was advancing normally.
+- Two gotchas for the next attempt: `session.setKeys` requires a proof of possession
+  (`scripts/promote-validator.js` builds it), and `--rpc-external` is refused together
+  with `--validator` — use `--unsafe-rpc-external`.
+
+## Ops Log — 2026-12-05: Reef Full Node Synced; Issuer Key Recovered
+
+> Superseded in part by the rollback entry above: the promotion this section prepares
+> for was executed and reverted the same day.
 
 ### What is live
 - Oracle Always Free AMD micro `reef` (AD-3), container `reef-node`, image
@@ -361,16 +383,21 @@ docker compose restart nginx
   replacing `prometheus-alerts.yml` with `install` is invisible to the container
   until it is recreated; write in place or recreate.
 
-### Promotion blocker (open 2026-12-05)
+### Promotion blocker — resolved 2026-12-05
+- ~~Reef's validator account has no funds and no identity~~ — addressed: it was funded
+  1,100 DALLA, given identity id 6, and issued SSN + Passport (KYC L2).
 - Live `Sudo.Key` is `r1Wwqnj…` with **199.998 DALLA** and is **not** an issuer.
-- The sole identity issuer is the former sudo `r1T7BYVAQ…` (2,950,110.99 DALLA
-  free, three 1,000-DALLA bonds). Its secret is **not** on Ceiba, the operator
-  workstation, or the host backups.
-- Reef's validator account `r1Tf3Qc…` is created (key 0600, off-repo) with
-  **0 balance and no identity**; no funds were spent.
-- Next: locate the issuer key, fund the validator 1,100 DALLA, register its
-  identity, issue SSN + Passport (L2), then rotate session keys and call
-  `session.setKeys` + `staking.joinValidators` at an epoch boundary.
+- The sole identity issuer is the former sudo `r1T7BYVAQ…` (2,950,110.99 DALLA free,
+  three 1,000-DALLA bonds, nonce 78). Its key is
+  `~/.belizechain-keys/sudo-old-2026-11-17.json` (0600, operator workstation).
+- **Custody mistake worth recording:** an earlier search concluded the key was missing.
+  It was in the same directory as the current sudo key, named `sudo-old-*`. Matching on
+  the public key (`0x32967ce9…`) against the issuer row in `ECOSYSTEM_STATE.md` finds it
+  in seconds; searching for the SS58 in generic format (`5DD2xP…`) does not, because the
+  same account renders differently per prefix. Compare **hex**, not SS58.
+- The sequence was executed and is recorded, with block hashes, in
+  [PROMOTION_LOG_2026-12-05.md](PROMOTION_LOG_2026-12-05.md). It worked; the node could not
+  sustain the vote, and it was rolled back — see the 2026-12-05 rollback entry above.
 - Do **not** use `staking.forceJoinValidator` as a shortcut: it is root-only and
   deliberately bypasses KYC and sanctions.
 

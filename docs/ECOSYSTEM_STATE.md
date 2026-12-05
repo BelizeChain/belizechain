@@ -297,12 +297,12 @@ files in; script + doc details in `docs/operations/CEIBA_OPERATIONS_RUNBOOK.md`.
 | Host | `reef` / container `reef-node`; Oracle `us-ashburn-1`, AD-3; public `157.151.189.49`, tailnet `100.120.89.19` |
 | Access | `ssh reef` (user `ubuntu`); RPC bound to `127.0.0.1:9944`, metrics to `100.120.89.19:9615` |
 | Image | `belizechain/ceiba-node:c8afe2d-spec129-20261205` |
-| Role | **full node, not an authority** — `session.validators` remains 1 (Ceiba) |
-| Acceptance | genesis `0xb2664568…b5ef`, spec **129**, block **850,794** hash `0xe2175ddb…b59f` **identical** to Ceiba; `isSyncing: false`, 1 peer |
+| Role | **full node, not an authority** — `session.validators` is 1 (Ceiba). A 2-of-2 promotion was attempted and rolled back on 2026-12-05: the 1/8-OCPU micro could not sustain GRANDPA voting and finality froze for 73 min. See [`FINALITY_STALL_2026-12-05.md`](operations/FINALITY_STALL_2026-12-05.md) |
+| Promotion history | Validator account `r1Tf3QcNEaWKUCnpXBcVkDJwLJKDgrT1W1ezohNou4wHRPYxc`, funded and KYC L2, **1,000 DALLA staked**, session keys purged. Keeps the stake so a properly-sized host can be promoted without repeating the setup |
 | Resources | 1/8 OCPU, 1 GB RAM + 2 GB swap, 45 GB disk (7 GB used), chain DB 1.7 GB |
-| Monitoring | Prometheus `reef-node` target up; 12/12 targets, 0 firing alerts |
+| Acceptance | genesis `0xb2664568…b5ef`, spec **129**, block **855,237** hash `0x5d5c862d…5588c` **identical** to Ceiba; `Role: FULL`, 1 peer |
+| Monitoring | Prometheus `reef-node` target up; 12/12 targets, 0 firing alerts. `ChainFinalityLagging` now covers the gap that made this stall invisible |
 | Free tier | 1 of 2 AMD micros; 94/200 GB block; A1 allowance untouched |
-| Promotion | **blocked on issuer-key custody** (see runbook 2026-12-05). Validator account `r1Tf3QcNEaWKUCnpXBcVkDJwLJKDgrT1W1ezohNou4wHRPYxc` created, 0 balance, no identity |
 
 ### 2.3 Public endpoints — verified 2026-10-22
 
@@ -368,10 +368,10 @@ history matters because it explains what is still untrusted.
 > in [`SPEC129_PROXIMITY_UPGRADE.md`](operations/SPEC129_PROXIMITY_UPGRADE.md)) and its
 > free balance is **199.998 DALLA**. The 2026-11-07 key `r1T7BYVAQ…` is **no longer
 > sudo**. It remains the **sole identity issuer** for all three attributes, holds the
-> three 1,000-DALLA issuer bonds and **2,950,110.99 DALLA**, and its secret was **not
-> found** on Ceiba, this workstation, or the host backups on 2026-12-05 — custody is
-> open. The issuer row and rotation history below are still accurate; the `Sudo.Key` row
-> is not.
+> three 1,000-DALLA issuer bonds and **2,950,110.99 DALLA**, and its key is
+> `~/.belizechain-keys/sudo-old-2026-11-17.json` (0600, same workstation, verified
+> 2026-12-05 to derive to `r1T7BYVAQ…` from both `secretPhrase` and `secretSeed`). The
+> issuer row and rotation history below are still accurate; the `Sudo.Key` row is not.
 
 | Fact | Was (until 2026-11-07) | Now |
 |---|---|---|
@@ -460,11 +460,10 @@ BABE/GRANDPA authority unchanged; `session.nextKeys(//Alice)` now `none`.
 ✅ **Residual, deliberate (re-measured 2026-12-05):** **95.4% of supply sits on
 `r1T7BYVAQ…`, the former sudo and current sole issuer** — not on the live sudo key, which
 holds only 199.998 DALLA. That separation is better than one key doing both jobs, but the
-supply key's custody is unverified: its secret was not found on Ceiba, this workstation,
-or the host backups. Before any external user depends on the token, move operating float
-to the faucet/treasury, hold the rest on a key that cannot call `set_code`, and resolve
-the issuer key custody. Also still open: the boot spec pins `//Alice` (item 1.6), so a
-re-genesis resurrects the account.
+supply key is a single 0600 JSON file on one workstation. Before any external user depends
+on the token, move operating float to the faucet/treasury, hold the rest on a key that
+cannot call `set_code`, and move the issuer key to offline custody. Also still open: the
+boot spec pins `//Alice` (item 1.6), so a re-genesis resurrects the account.
 
 ---
 
