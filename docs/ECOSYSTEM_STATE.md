@@ -342,14 +342,26 @@ defect when the deployed bytes differ.
 ⚠️ From the workstation, chain RPC is reachable at `https://belizechain.org/rpc`. The
 internal `ws://100.119.97.38:9944` needs tailnet access.
 
-### 2.4 🔴 Live chain authority keys — verified 2026-11-07, OPEN
+### 2.4 🔴 Live chain authority keys — verified 2026-11-07; partly superseded 2026-11-17
 
 **The live chain used to be writable by anyone on the internet.** Rotated 2026-11-07; the
 history matters because it explains what is still untrusted.
 
+> **Re-measured 2026-12-05 — the table below is a 2026-11-07 snapshot and is no longer
+> current for `Sudo.Key`.** On 2026-11-17 the sudo key was rotated again, to
+> `r1WwqnjLgrD5i55vX1D4U5Q4fSoQBoUDCWampx58b51Pwd9ce`. Its key is off-host at
+> `~/.belizechain-keys/sudo-2026-11-17.json` (0600 on the operator workstation; recorded
+> in [`SPEC129_PROXIMITY_UPGRADE.md`](operations/SPEC129_PROXIMITY_UPGRADE.md)) and its
+> free balance is **199.998 DALLA**. The 2026-11-07 key `r1T7BYVAQ…` is **no longer
+> sudo**. It remains the **sole identity issuer** for all three attributes, holds the
+> three 1,000-DALLA issuer bonds and **2,950,110.99 DALLA**, and its secret was **not
+> found** on Ceiba, this workstation, or the host backups on 2026-12-05 — custody is
+> open. The issuer row and rotation history below are still accurate; the `Sudo.Key` row
+> is not.
+
 | Fact | Was (until 2026-11-07) | Now |
 |---|---|---|
-| `Sudo.Key` | `0xd43593c7…da27d` = **`//Alice`**, the public Substrate dev key | `0x32967ce9…3fb017`, SS58 `r1T7BYVAQEF6GVZJFuvCqaHQt7tfdw8zdHyaNwjeHYmbdkYaP`. Secret generated on Ceiba, stored 600 at `/opt/belizechain/keys/sudo-new.json`, never transmitted |
+| `Sudo.Key` | `0xd43593c7…da27d` = **`//Alice`**, the public Substrate dev key | `0x32967ce9…3fb017`, SS58 `r1T7BYVAQEF6GVZJFuvCqaHQt7tfdw8zdHyaNwjeHYmbdkYaP`. Secret generated on Ceiba, stored 600 at `/opt/belizechain/keys/sudo-new.json`, never transmitted. **Superseded 2026-11-17 — see note above.** |
 | Authority | same `//Alice` key, sole BABE authority at weight 1 | `r1UTSENDje4c5CkcoFaudXWqQu1bCEMBLag4JgvH8ydKSk9vX`, BABE `0x6e451283…cc981e`. Enacted at **block 461281, epoch 1538** — `pallet_session` delays a set change by one session, so the queue was populated a boundary earlier and that is expected, not a failure |
 | Identity issuers (all three lists) | same `//Alice` key was the sole entry in `SsnIssuers`, `PassportIssuers` **and** `BiometricIssuers` | `r1T7BYVAQ…`, one bond per attribute (1000 DALLA each). Rotated 2026-11-07 by `scripts/rotate-identity-issuer.js`, which adds the replacement *before* removing the old entry so no list is ever empty |
 | RPC authentication | **none** — `system_health` and `state_getStorage` answer unauthenticated over `https://testnet.belizechain.org/rpc` | **unchanged.** Nothing was added in front of the RPC, so a *future* key mistake is still world-readable in one request |
@@ -431,11 +443,14 @@ to **3,102,266.898883996892** — so the sweeps were pure transfers. Post-state 
 block 519,559 / finalized 519,557: lag 2; `Sudo.Key`, `session.validators` and the single
 BABE/GRANDPA authority unchanged; `session.nextKeys(//Alice)` now `none`.
 
-✅ **Residual, deliberate:** **95.4% of supply now sits on the sudo key** — one key on one
-host. That is safer than three public/stray keys, but it is concentration, not distribution.
-Before any external user depends on the token, move operating float to the faucet/treasury and
-hold the rest on a key that cannot call `set_code`. Also still open: the boot spec pins
-`//Alice` (item 1.6), so a re-genesis resurrects the account.
+✅ **Residual, deliberate (re-measured 2026-12-05):** **95.4% of supply sits on
+`r1T7BYVAQ…`, the former sudo and current sole issuer** — not on the live sudo key, which
+holds only 199.998 DALLA. That separation is better than one key doing both jobs, but the
+supply key's custody is unverified: its secret was not found on Ceiba, this workstation,
+or the host backups. Before any external user depends on the token, move operating float
+to the faucet/treasury, hold the rest on a key that cannot call `set_code`, and resolve
+the issuer key custody. Also still open: the boot spec pins `//Alice` (item 1.6), so a
+re-genesis resurrects the account.
 
 ---
 
