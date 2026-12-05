@@ -212,14 +212,14 @@ no `runtime_version` method — using it returns nothing and looks like a dead n
 | Node image | `belizechain/ceiba-node:ac61adc-spec126-20261111` (rollout 2026-11-11; previous `01d51bb-spec124-20261027`) |
 | Public ingress | **Oracle edge proxy** `129.213.95.153` → ceiba over the tailnet |
 
-**Image pins on the host** (`/opt/belizechain/.env`, read from the host 2026-11-11):
+**Image pins on the host** (`/opt/belizechain/.env`, read from the host 2026-12-05):
 
 | Service | Pinned image | Rollback tag |
 |---|---|---|
 | `ceiba-node` | `belizechain/ceiba-node:ac61adc-spec126-20261111` | `01d51bb-spec124-20261027` (`.env.bak-pre-node-20261111`) |
 | `api-gateway` | `belizechain/api-gateway:f150ac4-20261111` | `70327ddb-20261021` (`.env.bak-pre-services-20261111`) |
 | `indexer` | `belizechain/indexer:f150ac4-20261111` | `c2b70fc-metrics-20261021` (`.env.bak-pre-indexer-20261111`) |
-| `pakit` | `belizechain/pakit-storage:a06f3be-sites-20261117` | `61c7bbe-20261111` (`.env.pre-pakit-a06f3be-20261117`) |
+| `pakit` | `belizechain/pakit-storage:c492acb-expiry-20261117` | `a06f3be-sites-20261117` (previous pin; no dedicated `.env` backup) |
 | `kinich` | `belizechain/kinich-quantum:e60ae87-20261111` | `b1a048f-clean-20261022` (`.env.bak-pre-services-20261111`) |
 | `ui` | `belizechain/blue-hole-portal:b504258-ceiba-20261109` | previous pin, see `.env` backups |
 | `maya` | `belizechain/maya-wallet:b504258-ceiba-20261109` | previous pin, see `.env` backups |
@@ -240,7 +240,9 @@ the running image gives `epoch_length 300` / `slot_duration 6000`, and
 `✅ Node image is at parity with the client surface`. That check also **failed** against
 the previous pin — the old image predated `node/9baeede`, so the release gate had been red.
 
-**2026-11-17 — `pakit` moved to `a06f3be-sites-20261117` for `.bz` hosting.** Two defects
+**2026-11-17 — `pakit` moved to `a06f3be-sites-20261117` for `.bz` hosting.** It moved again
+the same day to **`c492acb-expiry-20261117`** (paid-hosting expiry enforced on the serve path;
+§2.5), which is the live pin. Two defects
 had to be fixed before a hosted domain could serve anything (both in `pakit@a06f3be`):
 `_content_hash()` blake2b'd the *text* of a content id, so the on-chain value was a digest
 nothing could resolve, and no route read `Bns.HostedWebsites` at all. The new
@@ -1345,7 +1347,11 @@ Security tab, or `gh auth refresh -s security_events`.
   second time**. This is the exact state §5 warns about: their "0 open" is an absence of
   data, not absence of findings. It also explains the **CodeQL `configuration error`** in
   `kinich-quantum` and `nawal-ai` Security Audit runs on 2026-11-16 — the upload is rejected.
-  Re-enabling is a billing/add-on decision, not a code fix.
+  Re-enabling is a billing/add-on decision, not a code fix. **2026-12-05 — re-verified still
+  disabled on all six.** GitHub Team prices Code Security as a GHAS add-on (~$30/committer/mo);
+  under the project's free-tier policy it stays off. The Trivy finding gates added 2026-11-22
+  remain the effective control, so a red Security check now reflects findings rather than a
+  missing licence.
 - **`belizechain` Security Audit is red for a new advisory, RUSTSEC-2026-0487**
   (`hickory-proto`, panic on malformed `alpn` while parsing SVCB/HTTPS **text/zone-file**
   records). Issued 2026-11-11, patched `>=0.26.2`, unaffected `<0.20.1`. The node resolves
