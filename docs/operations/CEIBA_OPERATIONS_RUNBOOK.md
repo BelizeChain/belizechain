@@ -304,13 +304,27 @@ docker compose -f docker-compose.ceiba.yml --env-file .env restart nginx
 ## Backup and Restore
 
 The current Phase 2 backup/restore drill plan is
-`docs/operations/CEIBA_BACKUP_RESTORE_DRILL_2026-05-02.md`. Use that drill
-for Postgres, service volumes, and compose/env state. The **chain-data leg is now
-proven on the live node**: the 2026-12-04 drill booted a nightly archive in
-isolation and then restored it over `/data/chain` with a `.pre-restore.<stamp>`
-rollback copy — see the ops log below. The short commands here are only the
-minimal chain-data fallback; the archive format is produced by
-`deploy/backup-chain.sh` and verified by `deploy/verify-chain-backup.sh`.
+`docs/operations/CEIBA_BACKUP_RESTORE_DRILL_2026-05-02.md`. The **chain-data and
+Postgres legs are now both proven on the live node.** The 2026-12-04 drill booted a
+nightly chain archive in isolation and then restored it over `/data/chain` with a
+`.pre-restore.<stamp>` rollback copy — see the ops log below. The 2026-12-05 drill
+restored the Postgres dump into a disposable database and compared it row-for-row
+against live with `deploy/verify-postgres-backup.sh`. What remains unproven is the
+**service-volume leg** (Pakit, Kinich, Nawal) and a restore onto a *different* host.
+
+Postgres is verified with:
+
+```bash
+/opt/belizechain/deploy/verify-postgres-backup.sh                # newest dump
+/opt/belizechain/deploy/verify-postgres-backup.sh --allow-delta  # live has moved on
+```
+
+It compares with `count(*)`, not `pg_stat_user_tables.n_live_tup` — the latter is an
+autovacuum estimate that read **35,434** for `indexer.blocks` when the true count was
+**652,235**. A drill built on that column would have "matched" while proving nothing.
+
+Service volumes are still checked by structure only (`tar -tf`, entry count); nothing
+boots them. Pakit and Nawal archives are ~91K and ~6.2M and list expected contents.
 
 ### Backup
 
@@ -345,6 +359,41 @@ docker compose restart nginx
 
 - This runbook is the source of truth for current node operations.
 - Kubernetes and Azure deployment docs are legacy references unless explicitly reactivated.
+
+## Ops Log — 2026-12-05: Postgres restore drill and backup verification
+
+- **Postgres restore drill PASSED.** Restored `belizechain_20261205_044127.sql.gz`
+  (84 MB) into a disposable database and compared against live: 11 tables, 8 exact,
+  3 indexer tables lower because the dump predates ~8.75 h of imports
+  (`blocks` −4,628, `network_snapshots` −4,628, `transactions` −4,641 — consistent and
+  monotonic). Scratch database dropped afterwards. Indexer lag at the end: 3 blocks.
+- **Chain archive PASSED**: `chain_20261205_044133.tar.zst` opens at block 850,814,
+  spec 129, and authored 850,814 → 850,816 in isolation.
+- **Pakit and Nawal archives** verified structurally (`tar -tf`, 16 and 12 entries).
+  Nothing boots them yet — that is the remaining service-volume gap.
+- Backup timer healthy: last run 04:41 UTC, all four scripts `status=0/SUCCESS`,
+  retention chain 7 / postgres 10 / pakit 7 / nawal 7.
+- New tool: `deploy/verify-postgres-backup.sh`. It compares with `count(*)`, because
+  `n_live_tup` reported 35,434 for `indexer.blocks` against a true 652,235.
+
+### CI: two suites fixed, weights regeneration blocked
+
+- `test_register_property` failed `OwnerNotBelizean` — the residency gate sits *behind*
+  KYC, so attestations alone are not enough. `identity_kyc` now takes an optional
+  `residency` and writes it through the seated passport issuer.
+- `test_full_election_cycle` hit the global `--timeout=180`. The test waits out 17 real
+  blocks (102 s) before counting ~25 extrinsics, so 180 s was never enough; it now has
+  a 420 s budget.
+- **`Benchmark Smoke Test` stays red, deliberately.** Six pallets (economy, governance,
+  identity, landledger, mesh, oracle) changed weight-affecting call paths on 2026-12-03:
+  added `ResidencyOf` reads, a `PendingMonetaryAuthority::get()`, and `consume_presence`.
+  Acknowledging them as non-weight-affecting would under-charge, so regeneration is the
+  only honest fix. It is **blocked on measurement conditions**: the 2026-12-03 host was
+  on battery (`ADP1/online = 0`, 33% discharging), and `bench_weights.sh` documents that
+  battery throttling inflates weights 40–80%. Ceiba is mains-only but is the sole
+  authority, so benchmarking it risks the block production that just recovered. Re-run
+  on AC power, or on a dedicated bench host, with
+  `cargo build --release -p belizechain-node --features runtime-benchmarks`.
 
 ## Ops Log — 2026-12-05: Reef promotion attempted and rolled back (finality stall)
 
