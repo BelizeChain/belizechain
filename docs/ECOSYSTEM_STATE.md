@@ -290,6 +290,20 @@ the IP does.
 Deploy model: `/opt/belizechain` on ceiba is **not a git checkout**. Deploys copy changed
 files in; script + doc details in `docs/operations/CEIBA_OPERATIONS_RUNBOOK.md`.
 
+### 2.2a Second node — reef (Oracle Always Free AMD micro) — verified 2026-12-05
+
+| Fact | Value |
+|---|---|
+| Host | `reef` / container `reef-node`; Oracle `us-ashburn-1`, AD-3; public `157.151.189.49`, tailnet `100.120.89.19` |
+| Access | `ssh reef` (user `ubuntu`); RPC bound to `127.0.0.1:9944`, metrics to `100.120.89.19:9615` |
+| Image | `belizechain/ceiba-node:c8afe2d-spec129-20261205` |
+| Role | **full node, not an authority** — `session.validators` remains 1 (Ceiba) |
+| Acceptance | genesis `0xb2664568…b5ef`, spec **129**, block **850,794** hash `0xe2175ddb…b59f` **identical** to Ceiba; `isSyncing: false`, 1 peer |
+| Resources | 1/8 OCPU, 1 GB RAM + 2 GB swap, 45 GB disk (7 GB used), chain DB 1.7 GB |
+| Monitoring | Prometheus `reef-node` target up; 12/12 targets, 0 firing alerts |
+| Free tier | 1 of 2 AMD micros; 94/200 GB block; A1 allowance untouched |
+| Promotion | **blocked on issuer-key custody** (see runbook 2026-12-05). Validator account `r1Tf3QcNEaWKUCnpXBcVkDJwLJKDgrT1W1ezohNou4wHRPYxc` created, 0 balance, no identity |
+
 ### 2.3 Public endpoints — verified 2026-10-22
 
 All five names resolve to `129.213.95.153` (Oracle edge, TLS terminates there):

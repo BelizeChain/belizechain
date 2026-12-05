@@ -346,6 +346,34 @@ docker compose restart nginx
 - This runbook is the source of truth for current node operations.
 - Kubernetes and Azure deployment docs are legacy references unless explicitly reactivated.
 
+## Ops Log — 2026-12-05: Reef Full Node Synced; Promotion Blocked On Issuer Custody
+
+### What is live
+- Oracle Always Free AMD micro `reef` (AD-3), container `reef-node`, image
+  `belizechain/ceiba-node:c8afe2d-spec129-20261205`, chain data `/data/chain`.
+- **Full node, not an authority.** `session.validators` is still the single Ceiba
+  account. Acceptance at block **850,794**: genesis `0xb266…b5ef` and block hash
+  `0xe2175ddb…b59f` identical to Ceiba; spec 129; `isSyncing: false`; 1 peer;
+  chain DB 1.7 GB on a 45 GB disk (16% used).
+- Prometheus target `reef-node` is up. The `CeibaChainSyncLag` expression now
+  compares only nodes within 50 blocks of their own `sync_target`, so an initial
+  sync is not reported as a fault. **Docker file bind-mounts pin the inode**:
+  replacing `prometheus-alerts.yml` with `install` is invisible to the container
+  until it is recreated; write in place or recreate.
+
+### Promotion blocker (open 2026-12-05)
+- Live `Sudo.Key` is `r1Wwqnj…` with **199.998 DALLA** and is **not** an issuer.
+- The sole identity issuer is the former sudo `r1T7BYVAQ…` (2,950,110.99 DALLA
+  free, three 1,000-DALLA bonds). Its secret is **not** on Ceiba, the operator
+  workstation, or the host backups.
+- Reef's validator account `r1Tf3Qc…` is created (key 0600, off-repo) with
+  **0 balance and no identity**; no funds were spent.
+- Next: locate the issuer key, fund the validator 1,100 DALLA, register its
+  identity, issue SSN + Passport (L2), then rotate session keys and call
+  `session.setKeys` + `staking.joinValidators` at an epoch boundary.
+- Do **not** use `staking.forceJoinValidator` as a shortcut: it is root-only and
+  deliberately bypasses KYC and sanctions.
+
 ## Ops Log — 2026-08-30: Two-Validator Reset And Edge Validator
 
 ### What changed
@@ -391,7 +419,11 @@ docker compose restart nginx
   `nawal-ai` image build should replace this stopgap and re-enable normal
   compose management.
 
-### Validator 2 on Oracle edge (in progress)
+### Validator 2 on Oracle edge (in progress) — **superseded 2026-12-05**
+
+> This plan predates the 2026-09-29 re-genesis and used the old chain/keys. The
+> current second node is `reef` (Oracle Always Free AMD micro); see the
+> 2026-12-05 ops log above. Keep this section as history.
 - Host `belizechain-edge-proxy` (129.213.95.153 / 100.80.208.21, aarch64):
   8G swapfile added; rustup + clang-18/llvm-18-dev installed; repo cloned to
   `~/belizechain` at pinned commit `6c447f1dfc1307d18a5be4a246776388c430a63f`
