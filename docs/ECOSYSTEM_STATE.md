@@ -209,14 +209,14 @@ no `runtime_version` method — using it returns nothing and looks like a dead n
 | Host | **`ceiba`** — Tailscale `100.119.97.38`, LAN `10.0.0.19` |
 | Access | `ssh wicked@ceiba` (Tailscale). LAN fallback `10.0.0.19` |
 | Containers | **21 running** · 0 exited · 0 failed units |
-| Node image | `belizechain/ceiba-node:ac61adc-spec126-20261111` (rollout 2026-11-11; previous `01d51bb-spec124-20261027`) |
+| Node image | `belizechain/ceiba-node:c8afe2d-spec129-20261205` (rollout 2026-12-05; previous `ac61adc-spec126-20261111`) |
 | Public ingress | **Oracle edge proxy** `129.213.95.153` → ceiba over the tailnet |
 
 **Image pins on the host** (`/opt/belizechain/.env`, read from the host 2026-12-05):
 
 | Service | Pinned image | Rollback tag |
 |---|---|---|
-| `ceiba-node` | `belizechain/ceiba-node:ac61adc-spec126-20261111` | `01d51bb-spec124-20261027` (`.env.bak-pre-node-20261111`) |
+| `ceiba-node` | `belizechain/ceiba-node:c8afe2d-spec129-20261205` | `ac61adc-spec126-20261111` (`.env.bak-pre-node-c8afe2d-20261205`) |
 | `api-gateway` | `belizechain/api-gateway:f150ac4-20261111` | `70327ddb-20261021` (`.env.bak-pre-services-20261111`) |
 | `indexer` | `belizechain/indexer:f150ac4-20261111` | `c2b70fc-metrics-20261021` (`.env.bak-pre-indexer-20261111`) |
 | `pakit` | `belizechain/pakit-storage:c492acb-expiry-20261117` | `a06f3be-sites-20261117` (previous pin; no dedicated `.env` backup) |
@@ -239,6 +239,17 @@ the running image gives `epoch_length 300` / `slot_duration 6000`, and
 `scripts/check-node-image-parity.sh --remote ceiba` reports
 `✅ Node image is at parity with the client surface`. That check also **failed** against
 the previous pin — the old image predated `node/9baeede`, so the release gate had been red.
+
+**2026-12-05 — rebuilt at repo HEAD to clear the parity gate.** The previous pin
+(`ac61adc-spec126-20261111`, built 2026-11-11) predated `node/6c52ac2` (2026-12-03), so
+`check-node-image-parity.sh` was red on the client surface. `c8afe2d-spec129-20261205` was
+built **on Ceiba** from a `git archive` of HEAD with
+`--build-arg CARGO_FEATURES=testnet-fast-epoch`. Before the pin moved, `BabeApi_configuration`
+read from the built image in `--dev` reported **slot 6000 ms / epoch 300** and spec **129**.
+After the rollout: live epoch **300 PASS**, authoring preflight matched **BABE 1/1 and
+GRANDPA 1/1**, no panic/ERROR, and the parity check is green on both the client surface
+(`node/6c52ac2`) and the embedded runtime (`runtime/c27f967`, spec 129). Rollback is
+`.env.bak-pre-node-c8afe2d-20261205` → `ac61adc-spec126-20261111`.
 
 **2026-11-17 — `pakit` moved to `a06f3be-sites-20261117` for `.bz` hosting.** It moved again
 the same day to **`c492acb-expiry-20261117`** (paid-hosting expiry enforced on the serve path;
