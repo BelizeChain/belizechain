@@ -376,7 +376,10 @@ docker compose restart nginx
 - New tool: `deploy/verify-postgres-backup.sh`. It compares with `count(*)`, because
   `n_live_tup` reported 35,434 for `indexer.blocks` against a true 652,235.
 
-### CI: two suites fixed, weights regeneration blocked
+### CI: two suites fixed and green, weights regeneration blocked
+
+**Verified in run 47525378170:** Rust Tests, Formatting and Lint, Coverage Gate and
+Python Integration Suites all pass. Only `Benchmark Smoke Test` fails.
 
 - `test_register_property` failed `OwnerNotBelizean` — the residency gate sits *behind*
   KYC, so attestations alone are not enough. `identity_kyc` now takes an optional
