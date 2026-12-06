@@ -347,6 +347,14 @@ docker compose up -d ceiba-node
 docker compose restart nginx
 ```
 
+**Retention of the rollback copy.** A `chain.pre-restore.<stamp>` directory is
+kept **7 days**, matching the archive retention, then removed by hand. Nothing
+prunes it: `backup-chain.sh` rotates `chain_*.tar.zst` on `RETENTION_DAYS` and does
+not touch these directories, so an un-removed copy accumulates indefinitely. The
+first such copy (`chain.pre-restore.20261204-233751`, 481 M) came from the
+2026-12-04 drill; with two of them present `/data` would carry ~1 G of dead
+rollback, so check `ls -d /data/chain.pre-restore.*` after any drill.
+
 ## Incident Triage
 
 1. Confirm the `ceiba-node` container exists and ports are bound.
@@ -1012,8 +1020,13 @@ for a consistent RocksDB copy (`STOP_NODE=1`) and writes a manifest beside the t
 (847787–847793) were re-authored with different hashes. The indexer reconnected
 silently and reported `lag_blocks 0`; explorer/indexer consumers see a 7-block
 reorg. The pre-restore copy is retained at
-`/data/chain.pre-restore.20261204-233751` (481 M) and can be deleted after 24 h of
-stable operation.
+`/data/chain.pre-restore.20261204-233751` (481 M). **Retention raised from 24 h to
+7 days on 2026-12-06 at the owner's request**, so delete after **2026-12-11
+23:37 UTC** unless another drill needs it. Nothing prunes these directories
+automatically — `backup-chain.sh` rotates the `chain_*.tar.zst` archives on
+`RETENTION_DAYS`, not the `chain.pre-restore.*` rollback copies — so the
+deletion is a manual step. Confirm the running chain has been stable and its
+backups healthy before removing the rollback.
 
 **Rollback if a restore fails:** stop `ceiba-node`, move the restored `/data/chain`
 aside as `chain.failed-restore.<stamp>`, move `chain.pre-restore.<stamp>` back to
