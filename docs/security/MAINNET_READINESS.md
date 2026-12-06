@@ -54,7 +54,7 @@ A ticked box is therefore not evidence. The *Evidence* column is.
 | P0-16 | `execute_emergency_proposal` no-op | ✅ **FIXED** | Calls `Self::execute_action(action, proposal_id)?` then `ExecutedProposals::insert`. |
 | P0-17 | Referendum quorum hardcoded 1000 | ✅ **FIXED** | `MinQuorumPercentage: Get<u8>`, runtime sets `ConstU8<10>`, validated in `create_referendum`. |
 | P0-18 | Emergency override bypasses safeguards | ✅ **FIXED** | `council_override` requires `JaguarMode.active`; the self-declared `is_emergency` flag is explicitly insufficient. |
-| P0-19 | Weights hand-estimated | ✅ **FIXED 2026-11-07 — all 20 regenerated** | Every pallet now carries one provenance: `HOSTNAME: ceiba`, `CPU: AMD Ryzen 9 5900X`, `DATE: 2026-11-07`, `WEIGHT MULTIPLIER: 1.25`. `check_weights_freshness.sh` went from 7 stale files to a pass. The hand-written `issue_wusdc` / `burn_wusdc` are now measured (1.25× / 1.58× their old flat 12,000,000 — they were under-charged, as suspected). `landledger`'s two new two-phase calls were measured for the first time and the provisional guesses were **2.3× and 1.9× too low**. See §1.2a for why the plan changed, §1.2b for the measured outcome and its caveats, and §1.2c for the recomputed safety margin. |
+| P0-19 | Weights hand-estimated | ✅ **FIXED 2026-11-07 — all 20 regenerated; 6 re-measured 2026-12-05** | Every pallet carries a generated provenance on `HOSTNAME: ceiba`, `CPU: AMD Ryzen 9 5900X`, `WEIGHT MULTIPLIER: 1.25`. Twelve are `DATE: 2026-11-07`; six (economy, governance, identity, landledger, mesh, oracle) are `DATE: 2026-12-05` because their source changed afterwards — see §1.2d. The hand-written `issue_wusdc` / `burn_wusdc` are measured (1.25× / 1.58× their old flat 12,000,000 — they were under-charged, as suspected). `landledger`'s two new two-phase calls were measured for the first time and the provisional guesses were **2.3× and 1.9× too low**. See §1.2a for why the plan changed, §1.2b for the measured outcome and its caveats, and §1.2c for the recomputed safety margin. |
 | P0-20 | Unbounded `iter_prefix().count()` | ✅ **FIXED** | Production hits are comments documenting replacement by O(1) counters. The only live `iter().count()` calls are in one-shot migrations (`belizex`, `mesh`). |
 | P0-21 | Coverage gate on wrong package | ✅ **FIXED** | `.tarpaulin.toml`: `fail-under = 40.0` over 21 packages (20 pallets + node). Measured 56%. |
 | P0-22 | Docs claim an unverifiable audit | ⚠️ **WAS STILL LIVE — fixed 2026-11-06** | `docs/technical-reference/whitepaper.md` §14.1 listed "Audit Partners" and `PENETRATION_TESTING_PROGRAM.md` §1 said "our formal security audit (Trail of Bits)". Both asserted an engagement that does not exist. Annotated with dated corrections; the dated documents themselves were not rewritten. |
@@ -208,6 +208,56 @@ hardware" are:
 - **A benchmark-score minimum in `VALIDATOR_REQUIREMENTS.md`** — how established chains state
   this, and it makes the requirement checkable instead of aspirational.
 
+### 1.2d Second measurement pass, 2026-12-05: six pallets, and two benchmark defects
+
+Six pallets changed weight-affecting call paths on 2026-12-03 (added `ResidencyOf` reads, a
+`PendingMonetaryAuthority::get()`, and `consume_presence`), so `check_weights_freshness.sh`
+went red and CI's `Benchmark Smoke Test` with it. They were re-measured on the **same** host
+and at the **same** multiplier as §1.2b — Ceiba, `BENCH_MUL=1.25`, steps 50 / repeat 20 — so
+the set still has one provenance class, differing only in date. Ceiba had drifted back to
+`powersave` / `balance_performance` since 1.2b; it was set to `performance` for the run and
+restored afterwards, because that drift is the WEIGHT-1 failure mode.
+
+The movement is **large and in the safe direction** wherever a gate was added:
+
+| pallet | fns | max Δ | median Δ |
+|---|---|---|---|
+| economy | 10 | +55.1% | +3.2% |
+| landledger | 11 | +28.7% | +7.2% |
+| governance | 48 | +49.1% | +1.5% |
+| identity | 17 | +4.6% | +0.8% |
+| mesh | 17 | +6.3% | +2.5% |
+| oracle | 32 | +5.7% | +1.2% |
+
+No function lost a read or write; none was added or removed. `economy::pay_tourism_incentive`
+proof bytes went **1107 → 1709**. The ≤6% movement on identity/mesh/oracle, whose storage
+access did not change, is run-to-run jitter — consistent with §1.2a's finding that `ref_time`
+here tracks storage I/O and harness overhead far more than core clock.
+
+Two defects had to be fixed before the pallets could be measured at all, and **both are worth
+recording because both disguised themselves as something else:**
+
+1. `runtime::bench_seed_presence` seeded a **1-block** presence attestation. FRAME's v2 harness
+   advances the block between setup and the extrinsic call, so `expires_at` equalled
+   `current_block` and every consumer skipped the record. It reported as
+   `landledger::transfer_property: TransferRequiresPresence` and
+   `economy::pay_tourism_incentive: TourismPresenceRequired` — i.e. naming the *consuming
+   extrinsic* rather than the seed. It also discarded the `DispatchError` via `let _ =`, which
+   is what kept the cause hidden. It now seeds `ProximityMaxAttestationTtl` and panics on
+   failure.
+2. `MonetaryAuthorityOrigin::try_successful_origin()` returned `Err(())` **by design**, so
+   `economy::{set_minter_authorization, update_reserves}` reported `Bad origin` and the script
+   refused the entire pallet. It now seeds `Governance::MonetaryAuthority` and signs as that
+   account — the same effect `approve_monetary_authority` has at runtime — so the measured
+   path is the success path. `runtime-benchmarks` builds only.
+
+A third defect was in the guard itself: `check_weights_freshness.sh` exited silently at the
+first `weights.rs` without a `DATE:` header (`grep`'s exit status under `set -e`), so it had
+been enforcing nothing past `pallets/proximity` — which is hand-written and has no
+`benchmarking.rs`. Unbenchmarked pallets are now skipped explicitly, and the gate is proven in
+both directions. Full narrative in the 2026-12-05 entry of
+[`../operations/CEIBA_OPERATIONS_RUNBOOK.md`](../operations/CEIBA_OPERATIONS_RUNBOOK.md).
+
 ---
 
 ## 2. P1 — triage after re-checking the source
@@ -345,3 +395,4 @@ Nothing below is optional, and none of it can be satisfied by this repository al
 | 2026-11-07 | **✅ Blocker #13 resolved — all three privileged roles rotated off `//Alice`.** `Sudo.Key` → `r1T7BYVAQ…`; sole BABE authority → `r1UTSEND…` (enacted at block 461281, epoch 1538); `Ssn`/`Passport`/`Biometrics` issuers → `r1T7BYVAQ…`. Verified from the public endpoint, and a sweep of privileged storage returns zero references to the old account. The last two roles were not in the original finding: `pallet_belize_identity` keeps three separate issuer lists and `SsnIssuers` was only one of them, so the first fix left two forgery paths open that needed no sudo at all. Found by enumerating every privileged storage entry rather than fixing only what the report named — the lesson worth keeping. Residual: a re-genesis from `testnet-spec.json` still restores `//Alice`, documented in the re-genesis runbook. |
 | 2026-11-07 | **Blocker #7 largely retired — the receiver now deploys, reconciles and executes.** `infra/relayer/scripts/deploy-receiver.mjs` deploys through the relayer's own tested signing primitives (no `ethers`, no second signing path); `scripts/deliver-message.mjs` + the existing `submitDelivery` drive a real delivery. Measured against a Hardhat EVM and a 3-authority swarm: deployed at `0xe7f1725e…`, `check-validator-sets.mjs` **ALIGNED** (3 pallet ML-DSA validators with EVM addresses ↔ 3 contract secp256k1 validators, `PqSignatureThreshold` 3 ↔ `threshold()` 3), `deliverMessage` executed in 90166 gas and `delivered[1]` became true. Each guard was observed *rejecting*, not just passing: `InsufficientSignatures(2, 3)`, `NotValidator(0x1d3fc0f3…)`, and replay refused. Encoding `to: ''` for CREATE was the one production-code gap this exposed — `signEip1559` rejected it, and it is a legal EIP-1559 transaction type. Three further defects were found by the run itself and fixed: `check-validator-sets.mjs` read pallet structs via decorated field access, but the relayer carries no type bundle so those fields are `undefined` and only `toJSON()` works; the CREATE address helper RLP-encoded the nonce as a zero-padded word instead of a minimal integer, so its prediction silently disagreed with the receipt; and the revert decoder initially rendered `address` words from the wrong end. The threshold drift the check caught on its first run (contract deployed at 2, chain requires 3) is the clearest evidence it is worth gating a deploy with. |
 | 2026-11-11 | **Blocker #13 residual closed — the dev key's balances and session keys are gone.** The 2026-11-07 rotation removed `//Alice`'s privileges but not its DALLA: **957,513.011358374210** (31% of supply) was still spendable by anyone, and its BABE/GRANDPA `NextKeys` were still registered. Two genesis-funded accounts with no seed on record held 1,000,000 DALLA each (`nonce 0`, never used). Reclaimed with `session.purgeKeys()` and three `sudo(balances.forceTransfer)` at blocks 519,515 / 519,532 / 519,544 / 519,547; issuance moved only by the 0.000223003808 DALLA burned fee. Sources now hold 0.001 DALLA (ED); sudo holds 2,960,622.996649908069. **New residual: 95.4% of supply on the sudo key — distribute before external use.** |
+| 2026-12-05 | **P0-19 re-measured for six pallets; two benchmark defects and one guard defect fixed.** Source changed on 2026-12-03 after the 2026-11-07 set (added `ResidencyOf` reads, `PendingMonetaryAuthority::get()`, `consume_presence`), so economy, governance, identity, landledger, mesh and oracle were regenerated on the same host and multiplier as §1.2b — Ceiba never left `powersave` since then (it was set to `performance` for the run and restored after), which is exactly the WEIGHT-1 trap. Movement is upward exactly where a gate landed: economy +55.1% max (`pay_tourism_incentive` proof bytes 1107 → 1709), landledger +28.7%, governance +49.1%, and ≤6% jitter on the three whose storage access did not change. No function lost a read or write. **Three defects had to be found first:** (1) `bench_seed_presence` seeded a 1-block attestation, which the v2 harness outlives between setup and the call, so it reported as `TransferRequiresPresence` / `TourismPresenceRequired` on the *consuming* extrinsics while the seed's `DispatchError` was discarded by `let _ =`; it now seeds `ProximityMaxAttestationTtl` and panics on failure. (2) `MonetaryAuthorityOrigin::try_successful_origin()` returned `Err(())` by design, making two economy benchmarks report `Bad origin` and the script refuse the whole pallet; it now seeds `Governance::MonetaryAuthority` and signs as it. (3) `check_weights_freshness.sh` exited silently at the first `weights.rs` without a `DATE:` header (`grep` status under `set -e`) — `pallets/proximity` is hand-written — so it had been enforcing nothing past that file; unbenchmarked pallets are now skipped explicitly and the gate is proven in both directions. **The new weights are not on chain**: the live 129 blob still charges the 2026-11-07 numbers, so the next upgrade (129 → 130) must carry them. CI run 47539848135 is fully green including `Benchmark Smoke Test`. See §1.2d and the runbook's 2026-12-05 entry. |

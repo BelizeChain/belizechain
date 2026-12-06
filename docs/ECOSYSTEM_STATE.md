@@ -48,6 +48,14 @@ value inline, so the next agent can see what moved.
 | Peers | 0 (`shouldHavePeers: false` — single node, expected) |
 | Repo agreement | repo 128 was chain 128 until 2026-12-03. Spec 129 (below) moves `transaction_version` 5 → 6, so clients must re-read metadata after that upgrade |
 
+**Source is ahead of chain on weights (2026-12-05).** Six pallets carry re-measured weights
+committed in `96365c2` (economy, governance, identity, landledger, mesh, oracle) that are
+**not on chain**: the live spec 129 blob still enforces the 2026-11-07 numbers, which
+under-charge the presence and residency gates by up to +55%. `spec_version` was deliberately
+not bumped by that commit, so the next runtime upgrade must move 129 → 130 and carry these
+weights. Until it does, do not cite the committed `DATE: 2026-12-05` numbers as what the
+chain is charging.
+
 **Host outage 2026-11-09 18:06 → 20:47 UTC — the chain was never down.** The Intel
 I226-V NIC fell off the PCIe bus, isolating the host from the network for 2h 41m.
 Block production continued throughout on the isolated host (#487,353 at 18:11 →

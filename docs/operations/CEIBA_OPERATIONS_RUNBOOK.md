@@ -376,10 +376,11 @@ docker compose restart nginx
 - New tool: `deploy/verify-postgres-backup.sh`. It compares with `count(*)`, because
   `n_live_tup` reported 35,434 for `indexer.blocks` against a true 652,235.
 
-### CI: two suites fixed and green, weights regeneration blocked
+### CI: three suites fixed, weights regenerated, all green
 
-**Verified in run 47525378170:** Rust Tests, Formatting and Lint, Coverage Gate and
-Python Integration Suites all pass. Only `Benchmark Smoke Test` fails.
+**Verified in run 47539848135 (commit `e37a4ba`):** Rust Tests, Formatting and Lint,
+Coverage Gate, Python Integration Suites, Benchmark Smoke Test and Docs Claims Check
+all pass.
 
 - `test_register_property` failed `OwnerNotBelizean` — the residency gate sits *behind*
   KYC, so attestations alone are not enough. `identity_kyc` now takes an optional
@@ -387,16 +388,17 @@ Python Integration Suites all pass. Only `Benchmark Smoke Test` fails.
 - `test_full_election_cycle` hit the global `--timeout=180`. The test waits out 17 real
   blocks (102 s) before counting ~25 extrinsics, so 180 s was never enough; it now has
   a 420 s budget.
-- **`Benchmark Smoke Test` stays red, deliberately.** Six pallets (economy, governance,
-  identity, landledger, mesh, oracle) changed weight-affecting call paths on 2026-12-03:
-  added `ResidencyOf` reads, a `PendingMonetaryAuthority::get()`, and `consume_presence`.
-  Acknowledging them as non-weight-affecting would under-charge, so regeneration is the
-  only honest fix. It is **blocked on measurement conditions**: the 2026-12-03 host was
-  on battery (`ADP1/online = 0`, 33% discharging), and `bench_weights.sh` documents that
-  battery throttling inflates weights 40–80%. Ceiba is mains-only but is the sole
-  authority, so benchmarking it risks the block production that just recovered. Re-run
-  on AC power, or on a dedicated bench host, with
-  `cargo build --release -p belizechain-node --features runtime-benchmarks`.
+- **`Benchmark Smoke Test`** was red on six stale weight sets (economy, governance,
+  identity, landledger, mesh, oracle) and is now green — see the 2026-12-05 ops log
+  below for the regeneration and the two benchmark defects it exposed.
+
+**Correction to an earlier note in this file.** That note said benchmarking on Ceiba
+"risks the block production that just recovered", so the job was deferred to a
+dedicated host. The measurement disproved it: the job ran on Ceiba with `-j 8` under
+`nice -n 19`, and `ceiba-node` stayed **up 4 h with no restart**, importing and
+finalizing throughout, at load ~4 of 24 cores. Benchmarking the sole authority is a
+tolerable risk *when* the build is niceness- and core-limited; what is not tolerable
+is doing it without knowing which clock regime the host is in (see the ops log).
 
 ## Ops Log — 2026-12-05: Reef promotion attempted and rolled back (finality stall)
 
@@ -1068,5 +1070,23 @@ of ≤6% on the three pallets whose storage access did not change is run-to-run
 jitter on the same host, which is also why the 2026-11-07 numbers reproduced to
 within a fraction of a percent.
 
-**Verified.** `cargo check` clean on all six pallets; `check_weights_freshness.sh`
-exits 0 with only the standing `bns 52f07a4` acknowledgment.
+**A third defect, in the gate itself.** `check_weights_freshness.sh` runs under
+`set -euo pipefail` and read the header with
+`generated="$(grep … | cut …)"`. `grep` exits 1 when the pattern is absent, so that
+assignment killed the script at the first `weights.rs` without a `DATE:` header —
+**before** its own "no 'DATE:' header" diagnostic, and before checking any later
+file. The job therefore failed with no explanation, and the gate had been enforcing
+nothing past that point. `pallets/proximity/src/weights.rs` is hand-written (no
+`benchmarking.rs`) and hit exactly that case. The lookup now tolerates grep's
+status; unbenchmarked pallets are skipped with a visible note; a pallet that *has*
+benchmarks but lost its header is still a hard error.
+
+⚠️ **This is why the first report of this job said the gate passed.** It was read
+through `| tail`, so the exit status observed was `tail`'s, not the script's. Track
+the exit code of the thing being tested, never of the pipe.
+
+**Verified.** `cargo check` clean on all six pallets. The gate was proven in both
+directions: exit 0 on the tree (20 weight files checked, proximity skipped), and
+exit 1 with a targeted `::error` when economy's `DATE` was temporarily backdated to
+`2020-01-01`. CI run **47539848135** (`e37a4ba`): all four workflows green,
+including `Benchmark Smoke Test`, which executes the four repaired benchmarks.
