@@ -150,3 +150,21 @@ work — `cwd` comes from the request payload, not the config that launched the 
 
 **Still unproven:** the `SessionStart` half. This session started before the config
 existed, so it has not fired yet. It fires on the next new session.
+
+## Memory reachability — fixed 2026-12-12
+
+`/memories/repo/` held 71 files (~1.1 MB, `ceiba-deploy.md` alone 201 KB) that a new
+session sees as **filenames only**. Nothing loaded their content, and a search for
+`memories/repo` across all eight repos' `.github/` found exactly **one** reference.
+The knowledge existed; the path to it did not.
+
+- `/memories/repo/INDEX.md` — every file mapped to the trigger that should make it
+  be read, grouped by domain (Ceiba ops, chain, gem, UI, services, CI, audits).
+- `conduct-rules.py` (SessionStart) now names that index, so it is delivered rather
+  than merely existing.
+
+**This is the honest limit of the mechanism.** An index can tell a new session where
+to look. Nothing can make it look, and nothing can catch it stating a wrong fact
+confidently — there is no regex for a plausible claim. That is why CHECK 9 in
+`check-doc-claims.sh` only checks values with a machine-readable source. Everything
+else still depends on the reader.
