@@ -38,6 +38,12 @@ CONDUCT_CONTEXT = "\n".join(
         "6. Approval gates hold: read before write, and never create a billable resource "
         "without explicit permission.",
         "Canonical rules: ~/.config/Code/User/prompts/universal-agent-rules.instructions.md",
+        "",
+        "PROJECT MEMORY — 71 files at /memories/repo/ are NOT auto-loaded; you see filenames "
+        "only. Read /memories/repo/INDEX.md before any Ceiba deploy, hook edit, linter run, "
+        "gem/UI change, or audit — it maps each file to the trigger that should make you open "
+        "it. Using a stale memory as fact is worse than having none: each file carries a date, "
+        "and ECOSYSTEM_STATE.md wins for live values.",
     ]
 )
 
