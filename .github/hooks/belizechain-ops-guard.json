@@ -3,7 +3,7 @@
     "PreToolUse": [
       {
         "type": "command",
-        "command": "python3 .github/hooks/belizechain-ops-guard.py",
+        "command": "python3 -B .github/hooks/belizechain-ops-guard.py",
         "timeout": 10
       }
     ]

@@ -1,0 +1,11 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python3 -B .github/hooks/conduct-rules.py",
+        "timeout": 10
+      }
+    ]
+  }
+}

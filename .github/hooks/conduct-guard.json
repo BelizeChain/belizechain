@@ -1,0 +1,11 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python3 .github/hooks/conduct-guard.py",
+        "timeout": 10
+      }
+    ]
+  }
+}

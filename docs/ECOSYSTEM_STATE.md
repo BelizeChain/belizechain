@@ -1726,6 +1726,38 @@ falsifies it. In-repo scripts that run inside the container default to `ws://cei
   fix and `"ask"` after; a benign `ls` returned `allow` both times. All 7 repos repaired.
   This is drift hiding in the one file nobody re-reads — a safety guard is not re-opened on
   a host migration.
+- ❗ **The 2026-10-14 repair above was verified against a payload that never occurs, so the
+  guard stayed dead for a second reason until 2026-12-12.** `_extract_command` read
+  `toolInput` / `toolArguments` / `parameters`; the real field is **`tool_input`**. The
+  repair test piped a top-level `command`, which the old extractor *did* read — so the test
+  passed while production always produced `""`, `_is_high_impact` never ran, and **every**
+  command returned `allow`, including `sudo docker compose down`. Fixed in all 8 repos;
+  tested 8/8 against the captured payload shape (4 high-impact → `ask`, 2 benign → `allow`,
+  plus string-form and camelCase shapes). Full detail: `.github/hooks/README.md`.
+
+#### 4.4.2b Conduct enforcement — 2026-12-12
+
+Three hooks now exist in `belizechain/.github/hooks/`, documented in that directory's
+`README.md`. They are not belt-and-braces: on 2026-12-12 one defect — a message promising
+work with no tool call — recurred three times in an hour **after** the rule had been
+written into 18 instruction files. Guidance failed measurably, so enforcement is code.
+
+| Hook | Event | Effect |
+|---|---|---|
+| `conduct-guard.py` | `Stop` | Blocks the end of a turn when the last `assistant.message` has no `toolRequests` and its prose only announces action. Forces a real tool call. |
+| `conduct-rules.py` | `SessionStart` | Injects the six conduct rules into every new conversation. |
+
+Contract facts, read out of the installed extension and **not** from the published docs:
+output must be `hookSpecificOutput.decision` for `Stop` and
+`hookSpecificOutput.additionalContext` for `SessionStart`; a top-level `decision` is
+silently ignored. Config is read at request start. Negative-tested 2026-12-12: 8 real
+violation phrasings blocked, 10 legitimate answers allowed.
+
+A machine-wide copy lives at `~/.copilot/hooks/agent-conduct.json` so a repo opened
+alone is still covered. Deliberately **not** duplicated into the other 7 repos: one hook
+file is expanded once per workspace folder, so 8 copies would mean 8 processes per event.
+Its loading is not yet observed in the log — treat "machine-wide copy is live" as
+**unverified** until `/tmp/conduct-guard.log` shows a `"cwd": "<user-level>"` line.
 
 **Blocked — needs a decision:**
 - ✅ **`ui` and `gem` DO track the agent surface — verified 2026-11-17.** Both report all
@@ -1913,6 +1945,14 @@ shipped placeholder always failed. It belongs to the Nawal client, which should 
   matched `ssh` against a host retired weeks earlier and so passed the live host straight
   through — a guard that silently stopped guarding. Any host/volatile sweep must include
   `.github/hooks/`, `.git/info/exclude` and `.github/workflows/`, not just prose docs.
+- **A guard tested against an invented payload was never tested.** The same ops guard was
+  dead a second time because its verification piped a top-level `command` that the real
+  payload does not contain — the real key is `tool_input`. Test hooks only with payloads
+  captured from `GitHub Copilot Chat Hooks.log`, and re-read the guard whenever the payload
+  format is touched.
+- **"Enforced" beats "instructed", measurably.** The 2026-12-12 conduct failure recurred
+  three times in one hour after 18 instruction files were updated. Rules that must hold are
+  implemented as `Stop` / `SessionStart` hooks, not as more prose.
 - **An agent surface excluded from version control is not a surface.** `ui` and `gem` hide
   `.github/{agents,instructions,prompts,hooks}` in `.git/info/exclude`, so those files exist
   only on one machine and edits to them never appear in `git status`. Verify a

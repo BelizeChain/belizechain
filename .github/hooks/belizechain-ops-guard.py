@@ -53,22 +53,33 @@ def _extract_tool_name(payload: dict[str, Any]) -> str:
     return ""
 
 
-def _extract_command(payload: dict[str, Any]) -> str:
-    direct_candidates = []
-    for key in ("command", "input", "arguments"):
-        value = payload.get(key)
-        if isinstance(value, str):
-            direct_candidates.append(value)
+def _collect_strings(value: Any, depth: int = 0) -> list[str]:
+    """Flatten the string leaves of a tool input, one nesting level deep."""
+    if isinstance(value, str):
+        return [value]
+    if depth >= 2:
+        return []
+    if isinstance(value, list):
+        return [item for entry in value for item in _collect_strings(entry, depth + 1)]
+    if isinstance(value, dict):
+        return [item for entry in value.values() for item in _collect_strings(entry, depth + 1)]
+    return []
 
-    for container_key in ("toolInput", "toolArguments", "parameters"):
-        container = payload.get(container_key)
-        if isinstance(container, dict):
-            for key in ("command", "input", "args", "explanation", "goal"):
-                value = container.get(key)
-                if isinstance(value, str):
-                    direct_candidates.append(value)
-                elif isinstance(value, list):
-                    direct_candidates.extend(item for item in value if isinstance(item, str))
+
+def _extract_command(payload: dict[str, Any]) -> str:
+    """Return every string the tool was invoked with, for pattern matching.
+
+    VS Code Copilot sends snake_case `tool_input`; the Copilot CLI and older
+    payload shapes used camelCase variants. All of them are read here: reading
+    only the camelCase keys is what silently disabled this guard until the
+    payload format was measured (2026-12-12).
+    """
+    direct_candidates: list[str] = []
+    for key in ("command", "input", "arguments", "tool_input", "toolInput"):
+        direct_candidates.extend(_collect_strings(payload.get(key)))
+
+    for container_key in ("toolArguments", "parameters"):
+        direct_candidates.extend(_collect_strings(payload.get(container_key)))
 
     return "\n".join(direct_candidates)
 

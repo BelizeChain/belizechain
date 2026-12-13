@@ -28,6 +28,21 @@ rather than asserting — an unsourced factual claim is a defect, not a shortcut
 - **Prove a fix changes behaviour** (test fails on the old code, passes on the new)
 rather than only passing on the new.
 
+## Agent conduct is enforced by hooks, not by asking
+
+`.github/hooks/` contains three deterministic hooks — `preToolUse` ops guard,
+`Stop` conduct guard, `SessionStart` rule injection. They are not suggestions and not
+optional. Two consequences:
+
+- A turn whose final message announces work without a tool call is **blocked** and you
+  are forced to run the tool. Do not narrate intent; call the tool.
+- High-impact Ceiba commands (`sudo`, `systemctl`, `docker compose up/down`, `rm -rf`,
+  `ssh` to Ceiba) return `ask`, so state target, blast radius and rollback first.
+
+Contract details, the two times this guard was silently dead, and how to verify it is
+alive: `.github/hooks/README.md`. Test a hook only with a payload captured from
+`GitHub Copilot Chat Hooks.log` — an invented payload tests nothing.
+
 ## Architecture
 - Core workspace: `node/`, `runtime/`, `pallets/`, `scripts/`, `tests/`, `docs/`
 - 21 Belize-specific pallets in `pallets/` plus shared `pallets/common`: belizex, bns, community, compliance, consensus, economy, governance, identity, interoperability, justice, landledger, mesh, moderation, oracle, payroll, proximity, quantum, staking, storage-proof, whistleblower, zk-attestation
