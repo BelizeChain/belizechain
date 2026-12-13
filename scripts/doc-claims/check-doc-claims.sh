@@ -657,6 +657,214 @@ label_for() { basename "$1"; }
 # the omission was invisible.
 readonly WS_REPOS="belizechain ui infra kinich-quantum nawal-ai pakit-storage gem belizechain.org"
 
+# ═══════════════════════════════════════════════════════════════════════════
+# CHECK 8 — agent-surface integrity (all repos)
+#   The agent surface is `.github/*.md`, `.github/instructions/*.md` and
+#   `.github/agents/*.md`. It tells every agent what this codebase is; when it
+#   disagrees with the code the agent is confidently wrong and nothing catches
+#   it. Two failures made that invisible for months, and neither is detectable
+#   by grepping for a claim:
+#     (a) skip-worktree / assume-unchanged — `git status` reports clean and
+#         `git ls-files` lists the path, so every "is it committed?" check
+#         passes while clones serve month-old content. Measured in `gem` on
+#         2026-12-12: its committed agent file was the AKS-era one from March.
+#     (b) a committed file carrying uncommitted local edits — correct on this
+#         disk, wrong for everyone else.
+# ═══════════════════════════════════════════════════════════════════════════
+
+agent_md() { # $1 = repo root
+  # `.github/skills/` is excluded for the same reason `md_files` excludes it:
+  # those are third-party instruction bundles, not claims about this repo.
+  find "$1/.github" -name '*.md' -not -path '*/skills/*' 2>/dev/null
+}
+
+check_agent_mask() { # $1 = repo root, $2 = repo label
+  local root="$1" label="$2" masked f drift=0
+  if ! git -C "$root" rev-parse --git-dir >/dev/null 2>&1; then
+    skip "$label: not a git checkout"
+    return
+  fi
+
+  # `ls-files -v` prints a one-letter tag, then a space, then the path.
+  # Lowercase `h` is assume-unchanged; uppercase `S` is skip-worktree.
+  masked=$(git -C "$root" ls-files -v .github 2>/dev/null |
+    awk '$1 == "S" || $1 == "h" { print $2 }' | grep '\.md$')
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    emitted "$root" "$label: git ignores local edits to $f (skip-worktree/assume-unchanged) — commits to it cannot be seen from this checkout"
+    drift=1
+  done <<< "$masked"
+
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    git -C "$root" cat-file -e "HEAD:$f" 2>/dev/null || continue
+    if ! git -C "$root" show "HEAD:$f" 2>/dev/null | cmp -s - "$root/$f"; then
+      emitted "$root" "$label: agent file differs from HEAD: $f"
+      drift=1
+    fi
+  done <<< "$(git -C "$root" ls-files .github 2>/dev/null | grep '\.md$')"
+
+  [ "$drift" -eq 0 ] && pass "$label: agent surface is committed and unmasked"
+}
+
+# ═══════════════════════════════════════════════════════════════════════════
+# CHECK 9 — agent docs agree with the manifests that own the facts
+#   Every stale claim found on 2026-12-12 was a doc restating a value a manifest
+#   already defines. Comparing the two is mechanical, so it belongs here rather
+#   than in a periodic audit. Only values with exactly one machine-readable
+#   source are checked; anything a human must judge is left alone.
+# ═══════════════════════════════════════════════════════════════════════════
+
+word_number() { # $1 = number word ("twelve", "twenty-three") → stdout digits
+  # Unknown words print nothing, so an unrecognised phrase is skipped instead of
+  # reported as a failure this function cannot justify.
+  local tens=0 units=0 rest="$1"
+  case "$1" in
+    twenty*) tens=20; rest="${1#twenty}"; rest="${rest#-}" ;;
+    thirty*) tens=30; rest="${1#thirty}"; rest="${rest#-}" ;;
+  esac
+  case "$rest" in
+    ''|zero) units=0 ;;
+    one) units=1 ;; two) units=2 ;; three) units=3 ;; four) units=4 ;;
+    five) units=5 ;; six) units=6 ;; seven) units=7 ;; eight) units=8 ;;
+    nine) units=9 ;; ten) units=10 ;; eleven) units=11 ;; twelve) units=12 ;;
+    thirteen) units=13 ;; fourteen) units=14 ;; fifteen) units=15 ;;
+    sixteen) units=16 ;; seventeen) units=17 ;; eighteen) units=18 ;;
+    nineteen) units=19 ;;
+    *) return 0 ;;
+  esac
+  [ $((tens + units)) -gt 0 ] && printf '%s' "$((tens + units))"
+  return 0
+}
+
+compose_services() { # $1 = compose file → stdout service count
+  # Header-aware: counts only 2-space-indented keys inside the top-level
+  # `services:` block, so `volumes:` / `networks:` keys are never counted. A
+  # flat grep for `^  [a-z-]+:` would return 14 for the Ceiba file.
+  awk '
+    /^services:[[:space:]]*$/ { in_svc = 1; next }
+    /^[a-zA-Z]/               { in_svc = 0 }
+    in_svc && /^  [a-zA-Z0-9_.-]+:[[:space:]]*$/ { n++ }
+    END { print n + 0 }
+  ' "$1" 2>/dev/null
+}
+
+check_manifest_claims() { # $1 = workspace root
+  local base="$1" root doc line ln claim want have
+  local real_rev real_next svc_ceiba svc_local bad
+
+  section "Agent docs ↔ manifests"
+  if [ ! -d "$base/belizechain" ] || [ ! -d "$base/ui" ] || [ ! -d "$base/infra" ]; then
+    skip "manifest claims: needs the full workspace (belizechain + ui + infra)"
+    return
+  fi
+
+  # ── Polkadot SDK revision ───────────────────────────────────────────────
+  # One rev governs the whole Rust workspace and dozens of manifests restate it.
+  # A doc quoting any other 40-hex string is describing a tree that never existed.
+  real_rev=$(grep -hoE 'rev = "[0-9a-f]{40}"' "$base/belizechain/Cargo.toml" 2>/dev/null |
+    head -1 | grep -oE '[0-9a-f]{40}')
+  if [ -z "$real_rev" ]; then
+    skip "sdk rev: no rev pin found in belizechain/Cargo.toml"
+  else
+    bad=0
+    for root in $WS_REPOS; do
+      [ -d "$base/$root" ] || continue
+      while IFS= read -r doc; do
+        while IFS= read -r claim; do
+          [ -n "$claim" ] || continue
+          [ "$claim" = "$real_rev" ] && continue
+          emitted "$base/$root" "$root: ${doc#"$base/$root/"}: quotes SDK rev ${claim:0:12}… but Cargo.toml pins ${real_rev:0:12}…"
+          bad=1
+        done <<< "$(grep -hoE '\b[0-9a-f]{40}\b' "$doc" 2>/dev/null | sort -u)"
+      done <<< "$(agent_md "$base/$root")"
+    done
+    [ "$bad" -eq 0 ] && pass "sdk rev: every quoted revision matches ${real_rev:0:12}…"
+  fi
+
+  # ── Next.js major ───────────────────────────────────────────────────────
+  # ui's package.json owns it; the ui and belizechain.org docs restate it.
+  # Major only — a patch bump is not a stale claim.
+  local pkg="$base/ui/maya-wallet/package.json"
+  [ -f "$pkg" ] || pkg=$(find "$base/ui" -name package.json -not -path '*/node_modules/*' 2>/dev/null | head -1)
+  real_next=$(grep -oE '"next": *"\^?[0-9]+' "$pkg" 2>/dev/null | grep -oE '[0-9]+$')
+  if [ -z "$real_next" ]; then
+    skip "next.js major: no ui next dependency found"
+  else
+    bad=0
+    for root in ui belizechain.org; do
+      [ -d "$base/$root" ] || continue
+      while IFS= read -r doc; do
+        while IFS= read -r line; do
+          ln="${line%%:*}"; claim="${line#*:}"
+          claim=$(printf '%s' "$claim" | grep -oE 'Next\.?js[*` ]*\^?[0-9]+' | grep -oE '[0-9]+$')
+          [ -n "$claim" ] || continue
+          [ "$claim" = "$real_next" ] && continue
+          emitted "$base/$root" "$root: ${doc#"$base/$root/"}:$ln claims Next.js $claim but package.json pins $real_next"
+          bad=1
+        done <<< "$(grep -nE 'Next\.?js[*` ]*\^?[0-9]' "$doc" 2>/dev/null)"
+      done <<< "$(agent_md "$base/$root")"
+    done
+    [ "$bad" -eq 0 ] && pass "next.js major: docs match package.json ($real_next)"
+  fi
+
+  # ── compose service counts ──────────────────────────────────────────────
+  svc_ceiba=$(compose_services "$base/infra/docker-compose.ceiba.yml")
+  svc_local=$(compose_services "$base/infra/docker-compose.yml")
+  if [ -z "$svc_ceiba" ] || [ "$svc_ceiba" -eq 0 ]; then
+    skip "compose services: docker-compose.ceiba.yml unreadable"
+  else
+    bad=0
+    while IFS= read -r doc; do
+      while IFS= read -r line; do
+        ln="${line%%:*}"; claim="${line#*:}"
+        # The compose file named on the line decides which stack is meant. A
+        # bare "N services" is read against Ceiba, which is what these docs
+        # describe by default. Note `docker-compose.ceiba.yml` does NOT contain
+        # the substring `docker-compose.yml`, so the order below is not load-
+        # bearing — but it is stated so it stays that way.
+        case "$claim" in
+          *docker-compose.ceiba.yml*|*"ceiba compose"*) want="$svc_ceiba" ;;
+          *docker-compose.yml*) want="$svc_local" ;;
+          *) want="$svc_ceiba" ;;
+        esac
+        [ -n "$want" ] && [ "$want" -gt 0 ] || continue
+        have=$(printf '%s' "$claim" | grep -oE '[0-9]+ services?' | head -1 | grep -oE '[0-9]+')
+        if [ -z "$have" ]; then
+          have=$(printf '%s' "$claim" | grep -oiE '(twenty|thirty|[a-z]+)-?[a-z]* services' | head -1 |
+            sed 's/ services$//' | tr '[:upper:]' '[:lower:]')
+          [ -n "$have" ] && have=$(word_number "$have")
+        fi
+        [ -n "$have" ] || continue
+        [ "$have" = "$want" ] && continue
+        emitted "$base/infra" "infra: ${doc#"$base/infra/"}:$ln claims $have services but that compose file defines $want"
+        bad=1
+      done <<< "$(grep -nE 'services' "$doc" 2>/dev/null)"
+    done <<< "$(agent_md "$base/infra")"
+    [ "$bad" -eq 0 ] && pass "compose services: every count matches ($svc_ceiba ceiba / $svc_local local)"
+  fi
+
+  # ── perishable file/line counts ─────────────────────────────────────────
+  # A precise-looking count that drifts is worse than no count: it reads as
+  # verified. A dated baseline is exempt — a number with a measurement date
+  # beside it is honest, and that exemption is what keeps it honest.
+  bad=0
+  for root in $WS_REPOS; do
+    [ -d "$base/$root" ] || continue
+    while IFS= read -r doc; do
+      while IFS= read -r line; do
+        # A herestring over an empty grep result yields ONE empty line, not
+        # zero — without this guard every file is reported as a finding.
+        [ -n "$line" ] || continue
+        case "$line" in *easured*) continue ;; esac
+        emitted "$base/$root" "$root: ${doc#"$base/$root/"}:${line%%:*} states a perishable file/line count"
+        bad=1
+      done <<< "$(grep -nE '[0-9][0-9,]*\+? lines of (code|Rust)|[0-9]+ Python files|[0-9]+ files,' "$doc" 2>/dev/null)"
+    done <<< "$(agent_md "$base/$root")"
+  done
+  [ "$bad" -eq 0 ] && pass "perishable counts: none restated in agent docs"
+}
+
 section "Markdown links (all reachable repos)"
 if [ -n "$WS" ]; then
   for r in $WS_REPOS; do
@@ -699,6 +907,22 @@ if [ -n "$WS" ] && [ -d "$WS/infra" ]; then
   check_ci_compose_env "$WS/infra" "infra"
 else
   check_ci_compose_env "$ROOT" "$(label_for "$ROOT")"
+fi
+
+section "Agent surface integrity"
+if [ -n "$WS" ]; then
+  for r in $WS_REPOS; do
+    [ -d "$WS/$r" ] && check_agent_mask "$WS/$r" "$r"
+  done
+else
+  check_agent_mask "$ROOT" "$(label_for "$ROOT")"
+fi
+
+if [ -n "$WS" ]; then
+  check_manifest_claims "$WS"
+else
+  section "Agent docs ↔ manifests"
+  skip "manifest claims: single-repo run — needs belizechain + ui + infra together"
 fi
 
 section "Image pins vs live Ceiba (optional)"
