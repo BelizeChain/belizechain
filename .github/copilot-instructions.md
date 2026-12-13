@@ -43,6 +43,10 @@ Contract details, the two times this guard was silently dead, and how to verify 
 alive: `.github/hooks/README.md`. Test a hook only with a payload captured from
 `GitHub Copilot Chat Hooks.log` — an invented payload tests nothing.
 
+Which customization files load, when, and which copy wins: `docs/AGENT_SURFACE.md`.
+A user-level `~/.config/Code/User/prompts/*.instructions.md` loads in **every**
+workspace and overrides repo guidance by position — never put live project facts there.
+
 ## Architecture
 - Core workspace: `node/`, `runtime/`, `pallets/`, `scripts/`, `tests/`, `docs/`
 - 21 Belize-specific pallets in `pallets/` plus shared `pallets/common`: belizex, bns, community, compliance, consensus, economy, governance, identity, interoperability, justice, landledger, mesh, moderation, oracle, payroll, proximity, quantum, staking, storage-proof, whistleblower, zk-attestation

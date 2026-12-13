@@ -22,6 +22,8 @@ Your complete guide to Belize's sovereign blockchain infrastructure.
 | 🔧 **Build on BelizeChain** (developer) | [Developer Guides](./developer-guides/README.md) |
 | 🚀 **Deploy BelizeChain** (system admin) | [Deployment Guide](./deployment/README.md) |
 | 📖 **Understand the technology** (technical deep-dive) | [Technical Reference](./technical-reference/README.md) |
+| 🤖 **Understand the agent rules** (what Copilot loads, and which copy wins) | [Agent Surface](./AGENT_SURFACE.md) |
+| 📊 **Check live state** (chain version, host, endpoints) | [ECOSYSTEM_STATE.md](./ECOSYSTEM_STATE.md) |
 
 ---
 
