@@ -96,8 +96,57 @@ done
 
 ## What is still open
 
-- Nine project-specific files still sit at user level and load into every workspace.
-  Moving them to their own repos needs the owner's approval, because it changes which
-  workspace they are active in.
-- `belizechain.org/.github/copilot-instructions.md` is 1142 lines and loads every turn
-  in this workspace. Largest single block in the surface; worth splitting.
+- ~~Nine project-specific files still sit at user level and load into every workspace.~~
+  **Done 2026-12-12** — see the next section.
+- ~~`belizechain.org/.github/copilot-instructions.md` is 1142 lines and loads every turn
+  in this workspace. Largest single block in the surface; worth splitting.~~
+  **Done 2026-12-12** — 1145 → 400 lines.
+
+## Resolved 2026-12-12
+
+### User-level surface: ~207 KB → 67 KB
+
+Every one of the 11 files in `~/.config/Code/User/prompts/` carried a **byte-identical
+1536-byte copy** of the overriding-rules block that `universal-agent-rules.instructions.md`
+already publishes with `applyTo: "**"`. Ten redundant copies, 14.9 KB per turn, each free
+to drift on its own — the same defect class as a stale doc claim. They are now a 7-line
+pointer, verified byte-identical before the rewrite (one md5 across all ten).
+
+| File | Was | Now | Owner |
+|---|---|---|---|
+| `KANEK_AUDIT` | user | `kanek/.github/instructions/` | kanek (cross-repo: kanek + kanek.bz) |
+| `nawal_instructions` | user | `nawal-ai/.github/instructions/` | nawal-ai |
+| `creedava-instructions` | user | `CreedaVA/.github/instructions/` | CreedaVA |
+| `trading` | user | `wicked-trading/.github/instructions/` | wicked-trading |
+| `sauce_audit_guide` | user | `wicked-trading/.github/instructions/` | wicked-trading (Sauce is its trading system) |
+| `WEBSITE_AUDIT` | user | stays | generic methodology, no project |
+| `ai_audit_instructions` | user | stays | generic methodology, no project |
+| `master_instructions` | user | stays | generic, by definition |
+| `kaylee-cad-drafting` | user | stays | target dir is **not a git repo**, so there is nowhere to move it |
+| `belizechain-shared` | user | stays | fallback for BelizeChain windows with no repo-local copy |
+| `universal-agent-rules` | user | stays | `applyTo: "**"` — the one authoritative copy |
+
+Backup of the pre-rewrite files: `/tmp/prompts-backup-20261212/` (**not durable**).
+`trading.instructions.md` also gained the frontmatter it never had.
+
+### `belizechain.org` split: 1145 → 400 lines
+
+Reference material moved to `docs/`, rules that must be in context stayed:
+
+- `docs/frontend-conventions.md` (570 lines) — §3 design system, §6 code conventions,
+  §7 components, §8 CSS, §12 file layout.
+- `docs/ecosystem-reference.md` (186 lines) — §5 sibling repos, Appendix A–D.
+- Verified lossless: 1145 original lines, the only ones not carried across are the 13
+  rows of the old table of contents.
+
+### The machine-wide hook does load — measured
+
+Open question from the earlier audit is closed. `~/.copilot/hooks/agent-conduct.json`
+runs. Evidence, not assumption: the Code hook log shows `[Stop] Executing 1 hook` for the
+event whose request began before the config was written at 20:40:45, then
+`Executing 2 hook(s)` for all five events after it; `/tmp/conduct-guard.log` holds
+11 entries = 5 × 2 + 1. The earlier `"cwd": "<user-level>"` marker was never going to
+work — `cwd` comes from the request payload, not the config that launched the hook.
+
+**Still unproven:** the `SessionStart` half. This session started before the config
+existed, so it has not fired yet. It fires on the next new session.
