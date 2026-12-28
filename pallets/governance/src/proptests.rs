@@ -34,7 +34,7 @@ proptest! {
         );
         let next_square = root.checked_add(1).and_then(|r| r.checked_mul(r));
         prop_assert!(
-            next_square.map_or(true, |sq| sq > n),
+            next_square.is_none_or(|sq| sq > n),
             "(root+1)^2 must exceed n (n={}, root={})",
             n,
             root
