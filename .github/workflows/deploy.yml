@@ -45,10 +45,11 @@ jobs:
           echo "disk after:"; df -h / | tail -1
 
       - name: Install Rust toolchain
-        # The @1.90.0 ref itself pins the toolchain. This action has NO
-        # `toolchain` input — passing one is silently ignored.
-        uses: dtolnay/rust-toolchain@1.90.0
+        # Pin the action revision to a master-branch commit and select the
+        # toolchain explicitly via the required `toolchain` input.
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31  # master
         with:
+          toolchain: 1.90.0
           targets: wasm32-unknown-unknown
           components: rustfmt, clippy
 
@@ -123,8 +124,9 @@ jobs:
           echo "disk after:"; df -h / | tail -1
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@1.90.0
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31  # master
         with:
+          toolchain: 1.90.0
           targets: wasm32-unknown-unknown
 
       - name: Install system dependencies
@@ -259,8 +261,9 @@ jobs:
           echo "disk after:"; df -h / | tail -1
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@1.90.0
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31  # master
         with:
+          toolchain: 1.90.0
           targets: wasm32-unknown-unknown
 
       - name: Install system dependencies
@@ -425,8 +428,9 @@ jobs:
           echo "disk after:"; df -h / | tail -1
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@1.90.0
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31  # master
         with:
+          toolchain: 1.90.0
           targets: wasm32-unknown-unknown
 
       - name: Install system dependencies
@@ -519,8 +523,9 @@ jobs:
           echo "disk after:"; df -h / | tail -1
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@1.90.0
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31  # master
         with:
+          toolchain: 1.90.0
           targets: wasm32-unknown-unknown,wasm32v1-none
 
       - name: Install system dependencies
