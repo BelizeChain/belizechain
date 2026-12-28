@@ -257,7 +257,7 @@ jobs:
           # 7.6-7.9 / 8.x / 9.x would silently pass those.
           cb="$(printf '%s\n' "$graph" | grep -oE 'crypto-bigint v[0-9.]+' | sort -u || true)"
           echo "crypto-bigint in graph: ${cb:-<none>}"
-          if printf '%s\n' "$cb" | grep -qE 'v(0\.([7-9]|[1-9][0-9])|[1-9]\.)'; then
+          if grep -qE 'v(0\.([7-9]|[1-9][0-9])|[1-9]\.)' <<<"$cb"; then
             echo "::error::RUSTSEC-2026-0387 is ignored, but a patched crypto-bigint (>=0.7.6) now resolves: $cb"
             failed=1
           fi
@@ -274,7 +274,7 @@ jobs:
           # reason. One rule instead: 6.x present => ignore still needed.
           zs="$(printf '%s\n' "$graph" | grep -oE 'zstd-safe v[0-9.]+' | sort -u || true)"
           echo "zstd-safe in graph: ${zs:-<none>}"
-          if printf '%s\n' "$zs" | grep -q 'v6\.'; then
+          if grep -q 'v6\.' <<<"$zs"; then
             echo "OK: zstd-safe 6.x still present — RUSTSEC-2026-0403's ignore is still justified"
           else
             echo "::error::RUSTSEC-2026-0403 is ignored, but zstd-safe 6.x is gone. The SDK now pulls a different line — re-triage and delete the ignore."
@@ -295,13 +295,13 @@ jobs:
 
           # hickory 0.24.4: if either copy is gone, the SDK moved and the 12
           # DNS ignores may no longer be needed.
-          if printf '%s\n' "$graph" | grep -q 'hickory-proto v0\.24\.4'; then
+          if grep -q 'hickory-proto v0\.24\.4' <<<"$graph"; then
             echo "OK: hickory-proto 0.24.4 still present — DNS ignores still justified"
           else
             echo "::error::hickory-proto 0.24.4 is gone from the node graph — re-triage the 2026-12-27 DNS ignores"
             failed=1
           fi
-          if printf '%s\n' "$graph" | grep -q 'hickory-resolver v0\.24\.4'; then
+          if grep -q 'hickory-resolver v0\.24\.4' <<<"$graph"; then
             echo "OK: hickory-resolver 0.24.4 still present — RUSTSEC-2026-0514 still justified"
           else
             echo "::error::hickory-resolver 0.24.4 is gone from the node graph — re-triage RUSTSEC-2026-0514"
@@ -309,7 +309,7 @@ jobs:
           fi
 
           # curve25519-dalek 4.1.3: if it clears, remove RUSTSEC-2026-0620.
-          if printf '%s\n' "$graph" | grep -q 'curve25519-dalek v4\.1\.3'; then
+          if grep -q 'curve25519-dalek v4\.1\.3' <<<"$graph"; then
             echo "OK: curve25519-dalek 4.1.3 still present — RUSTSEC-2026-0620 ignore still justified"
           else
             echo "::error::curve25519-dalek 4.1.3 is gone from the node graph — re-triage RUSTSEC-2026-0620"
@@ -318,7 +318,7 @@ jobs:
 
           # libp2p-quic 0.11.1: RUSTSEC-2026-0525 is ignored only because the
           # optional quic feature is off. If it becomes reachable, fail.
-          if printf '%s\n' "$graph" | grep -q 'libp2p-quic v0\.11\.1'; then
+          if grep -q 'libp2p-quic v0\.11\.1' <<<"$graph"; then
             echo "::error::RUSTSEC-2026-0525 is ignored, but libp2p-quic 0.11.1 is now in the node graph"
             failed=1
           else
