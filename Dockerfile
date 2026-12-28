@@ -47,7 +47,11 @@ LABEL maintainer="BelizeChain Core Team <dev@belizechain.org>" \
       org.opencontainers.image.source="https://github.com/BelizeChain/belizechain" \
       org.opencontainers.image.description="BelizeChain sovereign blockchain node"
 
-# Runtime dependencies only
+# Runtime dependencies only.
+# Package versions are deliberately unpinned: a `pkg=version` pin breaks the
+# build the day Debian ships an update, and the builder stage runs
+# `apt-get upgrade` for the OS-level fixes. DL3008 is suppressed for that reason.
+# hadolint ignore=DL3008
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
       ca-certificates libssl3 curl && \
@@ -61,7 +65,9 @@ RUN useradd -m -u 1000 -U -s /bin/sh -d /data belizechain && \
     mkdir -p /data /etc/belizechain && \
     chown -R belizechain:belizechain /data /etc/belizechain
 
-USER belizechain
+# Numeric UID:GID — same ids useradd assigned above; numeric form is
+# resolvable without /etc/passwd (hadolint DL3066).
+USER 1000:1000
 
 # P2P | RPC (legacy) | RPC (unified) | Prometheus
 EXPOSE 30333 9933 9944 9615
@@ -69,8 +75,8 @@ EXPOSE 30333 9933 9944 9615
 VOLUME ["/data"]
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
-    CMD curl -sf -X POST -H "Content-Type: application/json" \
-        -d '{"jsonrpc":"2.0","id":1,"method":"system_health","params":[]}' \
-        http://localhost:9944 || exit 1
+    CMD ["curl", "-sf", "-X", "POST", "-H", "Content-Type: application/json", \
+        "-d", "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"system_health\",\"params\":[]}", \
+        "http://localhost:9944"]
 
 ENTRYPOINT ["belizechain-node"]

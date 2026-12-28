@@ -1,5 +1,8 @@
 FROM ubuntu:26.04
 LABEL maintainer="BelizeChain Core Team <dev@belizechain.org>"
+# Package versions are deliberately unpinned: a `pkg=version` pin breaks the
+# build the day Ubuntu ships an update. DL3008 is suppressed for that reason.
+# hadolint ignore=DL3008
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
       ca-certificates libssl3t64 curl && \
@@ -15,11 +18,12 @@ RUN userdel -r ubuntu 2>/dev/null; \
     useradd -m -u 1000 -U -s /bin/sh -d /data belizechain && \
     mkdir -p /data /etc/belizechain && \
     chown -R belizechain:belizechain /data /etc/belizechain
-USER belizechain
+# Numeric UID:GID — same ids useradd assigned above (hadolint DL3066).
+USER 1000:1000
 EXPOSE 30333 9933 9944 9615
 VOLUME ["/data"]
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
-    CMD curl -sf -X POST -H "Content-Type: application/json" \
-        -d '{"jsonrpc":"2.0","id":1,"method":"system_health","params":[]}' \
-        http://localhost:9944 || exit 1
+    CMD ["curl", "-sf", "-X", "POST", "-H", "Content-Type: application/json", \
+        "-d", "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"system_health\",\"params\":[]}", \
+        "http://localhost:9944"]
 ENTRYPOINT ["belizechain-node"]
