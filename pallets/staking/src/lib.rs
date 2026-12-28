@@ -2014,7 +2014,7 @@ impl WeightInfo for () {
     }
     fn distribute_rewards() -> Weight {
         Weight::from_parts(20_000_000, 2560)
-            .saturating_add(RocksDbWeight::get().reads(3))
+            .saturating_add(RocksDbWeight::get().reads(4))
             .saturating_add(RocksDbWeight::get().writes(3))
     }
     fn record_quantum_contribution() -> Weight {
