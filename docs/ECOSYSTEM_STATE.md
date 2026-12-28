@@ -1415,6 +1415,32 @@ Security tab, or `gh auth refresh -s security_events`.
 - **`ui` and `belizechain.org` both resolve `next@16.4.3`; the advisory fixes at `16.4.5`.**
   A lockfile bump, not a source change.
 
+**Updated 2026-12-28 — 2026-12-27 system security audit remediated and pushed.**
+
+- Full report: `infra/docs/SYSTEM_SECURITY_AUDIT_2026-12-27.md` (remediation table and
+  "Final state" section).
+- Rust: `fips204` 0.5.2, `wasmtime` 36.0.25, `serde_json`/`url`/`snow`/`quinn-*`/
+  `libz-sys` bumped; the remaining SDK-pinned advisories are triaged in `deny.toml`
+  and `security-audit.yml` with a tripwire step (`cargo audit` + `cargo deny` green).
+  Governance weight amendment plus the governance-proptest clippy fix are in
+  `belizechain` `5cb18e0`.
+- npm: 0 vulnerabilities in all six JS projects (`ws`, `vite`, `minimatch`,
+  `cross-spawn`, `semver`, `postcss-selector-parser` updated).
+- Workflows: least-privilege `permissions:` and full-SHA action pins across all 8
+  repos; default SECURITY.md templates replaced.
+- Dockerfiles: non-root `USER`, `HEALTHCHECK`, and hadolint-clean across all 15
+  tracked Dockerfiles. The `ceiba-kinich` container still runs as root because the
+  deployed image predates the `USER kinich` change — an image rebuild + redeploy is
+  needed for it to take effect.
+- Dependabot: 12 open alerts remain — `belizechain` 1 (hickory-resolver, SDK-pinned),
+  `nawal-ai` 1 and `pakit-storage` 10 (stale; manifests already pin the fixed
+  versions).
+- Still open: `gem` workflows are `disabled_manually` since 2026-10-15 (no CI runs);
+  the `_dmarc.belizechain.org` TXT record does not exist yet; Ceiba `/data/nawal/*`
+  and `/data/logs/nawal` are root-owned while `ceiba-nawal` runs as uid 999;
+  private-repo Code Security/PVR is a GHAS decision; HF `revision=` pinning needs
+  verified SHAs.
+
 ### 4.3 Runtime upgrade track
 
 - **Rule that must not be broken:** every runtime build passes
