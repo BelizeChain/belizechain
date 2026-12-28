@@ -71,7 +71,7 @@ No external audit has been completed to date.
 | 🟡 **Medium** | $2,500 - $10,000 | DoS vectors, fee evasion, KYC bypass |
 | 🟢 **Low** | $500 - $2,500 | Minor bugs, UI issues, documentation errors |
 
-**How to Report**: security@belizechain.org (PGP encrypted)
+**How to Report**: [GitHub private vulnerability reporting](https://github.com/BelizeChain/belizechain/security/advisories/new)
 
 **Details**: [BUG_BOUNTY_PROGRAM.md](BUG_BOUNTY_PROGRAM.md)
 
@@ -111,7 +111,7 @@ let _guard = self.lock.lock();
 - **Seed Phrases**: Write down 12/24 words, store offline (never digital)
 - **2FA**: Enable multi-factor auth for Maya Wallet
 - **Phishing**: Verify URLs (belizechain.org, NOT belizechain.org)
-- **Suspicious Activity**: Report to security@belizechain.org
+- **Suspicious Activity**: Report via https://github.com/BelizeChain/belizechain/security/advisories/new
 
 **Full Guide**: [SECURITY_BEST_PRACTICES.md](SECURITY_BEST_PRACTICES.md)
 
@@ -124,7 +124,7 @@ let _guard = self.lock.lock();
 - **Low**: <72 hours acknowledgment, <30 days resolution
 
 ### Emergency Contacts
-- **Security Team**: security@belizechain.org
+- **Security Team**: GitHub private vulnerability reporting — https://github.com/BelizeChain/belizechain/security/advisories/new
 - **24/7 Hotline**: +501-223-SECURITY (+501-223-7328)
 - **Public Incident Log**: planned (not yet published)
 
@@ -187,7 +187,7 @@ For **national emergencies only** (hurricanes, banking panics):
 - **Fee Anomalies**: Unusual gas consumption
 
 ### Alert Channels
-- **Email**: security@belizechain.org
+- **Reporting**: https://github.com/BelizeChain/belizechain/security/advisories/new
 - **SMS**: On-call team (24/7)
 - **Discord**: #security-alerts (public incidents)
 - **Grafana**: Real-time dashboards
@@ -230,4 +230,4 @@ For **national emergencies only** (hurricanes, banking panics):
 - [Penetration Testing](PENETRATION_TESTING_PROGRAM.md)
 - [Compliance Framework](COMPLIANCE_REGULATORY.md)
 
-**Contact**: security@belizechain.org | PGP: [0x1234ABCD](https://keys.openpgp.org)
+**Contact**: GitHub private vulnerability reporting — https://github.com/BelizeChain/belizechain/security/advisories/new

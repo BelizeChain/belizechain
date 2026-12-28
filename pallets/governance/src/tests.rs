@@ -400,6 +400,58 @@ fn finalize_proposal_fails_for_nonexistent_proposal() {
     });
 }
 
+#[test]
+fn finalize_proposal_rejects_without_quorum() {
+    new_test_ext().execute_with(|| {
+        let id = submit_standard_proposal(1);
+        let proposal = BelizeGovernance::proposals(id).unwrap();
+        // Approval-only tally below the 10% quorum floor: eligible_voter_count()
+        // is 100 in the mock, so total_weight = 5 is 5% participation.
+        let mut tampered = proposal.clone();
+        tampered.vote_tally.ayes = 5;
+        tampered.vote_tally.total_weight = 5;
+        crate::Proposals::<Test>::insert(id, tampered);
+
+        run_to_block(proposal.voting_end + 1);
+
+        assert_ok!(BelizeGovernance::finalize_proposal(
+            RuntimeOrigin::signed(1),
+            id
+        ));
+        let finalized = BelizeGovernance::proposals(id).unwrap();
+        assert_eq!(finalized.status, crate::ProposalStatus::Rejected);
+        assert_eq!(finalized.vote_tally.participation, 5);
+    });
+}
+
+#[test]
+fn finalize_proposal_waits_for_pending_commitments() {
+    new_test_ext().execute_with(|| {
+        let id = submit_standard_proposal(1);
+        let proposal = BelizeGovernance::proposals(id).unwrap();
+        System::set_block_number(proposal.voting_start + 1);
+        assert_ok!(BelizeGovernance::commit_vote(
+            RuntimeOrigin::signed(1),
+            id,
+            [0xAAu8; 32],
+        ));
+
+        System::set_block_number(proposal.voting_end + 1);
+        assert_noop!(
+            BelizeGovernance::finalize_proposal(RuntimeOrigin::signed(2), id),
+            Error::<Test>::RevealWindowNotElapsed
+        );
+
+        System::set_block_number(
+            proposal.voting_end + <Test as crate::Config>::VotingPeriod::get() + 1,
+        );
+        assert_ok!(BelizeGovernance::finalize_proposal(
+            RuntimeOrigin::signed(2),
+            id
+        ));
+    });
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // update_community_rank
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1965,7 +2017,10 @@ fn fast_track_referendum_works() {
 #[test]
 fn emergency_override_proposal_works() {
     new_test_ext().execute_with(|| {
-        use crate::{Proposal, ProposalStatus, ProposalType, VoteTally, VotingThreshold};
+        use crate::{
+            GovernanceParameter, Proposal, ProposalAction, ProposalStatus, ProposalType, VoteTally,
+            VotingThreshold,
+        };
         // Activate JaguarMode
         declare_and_activate_emergency(0u8, b"Emergency", 24u32);
         // Inject a pending proposal to override
@@ -1992,7 +2047,10 @@ fn emergency_override_proposal_works() {
             district: None,
             requires_cross_approval: false,
             cross_approved_by: Default::default(),
-            action: None,
+            action: Some(ProposalAction::ParameterChange {
+                parameter: GovernanceParameter::VotingPeriod,
+                new_value: 50_400u32,
+            }),
             executed_at: None,
         };
         crate::Proposals::<Test>::insert(7u32, proposal);
@@ -2005,6 +2063,142 @@ fn emergency_override_proposal_works() {
         ));
         let updated = BelizeGovernance::proposals(7).unwrap();
         assert_eq!(updated.status, ProposalStatus::Executed);
+        assert!(updated.executed_at.is_some());
+        assert!(crate::ExecutedProposals::<Test>::contains_key(7u32));
+        // Force execution must actually apply the action.
+        assert_eq!(
+            BelizeGovernance::get_parameter(GovernanceParameter::VotingPeriod),
+            50_400
+        );
+    });
+}
+
+#[test]
+fn emergency_override_proposal_rejects_missing_action() {
+    new_test_ext().execute_with(|| {
+        use crate::{Proposal, ProposalStatus, ProposalType, VoteTally, VotingThreshold};
+        declare_and_activate_emergency(0u8, b"Emergency", 24u32);
+        let proposal = Proposal {
+            id: 8u32,
+            proposer: 1u64,
+            title: b"No action".to_vec().try_into().unwrap(),
+            description: b"desc".to_vec().try_into().unwrap(),
+            proposal_type: ProposalType::Economic,
+            threshold: VotingThreshold::SimpleMajority,
+            deposit: 0u128,
+            voting_start: 1u64,
+            voting_end: 1_000u64,
+            vote_tally: VoteTally {
+                ayes: 0,
+                nays: 0,
+                abstentions: 0,
+                total_weight: 0,
+                participation: 0,
+            },
+            status: ProposalStatus::Pending,
+            is_emergency: false,
+            department: None,
+            district: None,
+            requires_cross_approval: false,
+            cross_approved_by: Default::default(),
+            action: None,
+            executed_at: None,
+        };
+        crate::Proposals::<Test>::insert(8u32, proposal);
+
+        assert_noop!(
+            BelizeGovernance::emergency_override_proposal(
+                RuntimeOrigin::root(),
+                8u32,
+                true,
+                b"No action available".to_vec(),
+            ),
+            Error::<Test>::NoActionDefined
+        );
+        let unchanged = BelizeGovernance::proposals(8).unwrap();
+        assert_eq!(unchanged.status, ProposalStatus::Pending);
+    });
+}
+
+#[test]
+fn emergency_override_proposal_rejects_already_executed() {
+    new_test_ext().execute_with(|| {
+        use crate::{Proposal, ProposalStatus, ProposalType, VoteTally, VotingThreshold};
+        declare_and_activate_emergency(0u8, b"Emergency", 24u32);
+        let proposal = Proposal {
+            id: 9u32,
+            proposer: 1u64,
+            title: b"Executed".to_vec().try_into().unwrap(),
+            description: b"desc".to_vec().try_into().unwrap(),
+            proposal_type: ProposalType::Economic,
+            threshold: VotingThreshold::SimpleMajority,
+            deposit: 0u128,
+            voting_start: 1u64,
+            voting_end: 1_000u64,
+            vote_tally: VoteTally {
+                ayes: 0,
+                nays: 0,
+                abstentions: 0,
+                total_weight: 0,
+                participation: 0,
+            },
+            status: ProposalStatus::Executed,
+            is_emergency: false,
+            department: None,
+            district: None,
+            requires_cross_approval: false,
+            cross_approved_by: Default::default(),
+            action: None,
+            executed_at: Some(1u64),
+        };
+        crate::Proposals::<Test>::insert(9u32, proposal);
+
+        assert_noop!(
+            BelizeGovernance::emergency_override_proposal(
+                RuntimeOrigin::root(),
+                9u32,
+                true,
+                b"Already executed".to_vec(),
+            ),
+            Error::<Test>::AlreadyExecuted
+        );
+    });
+}
+
+#[test]
+fn finalize_proposal_fails_when_already_finalized() {
+    new_test_ext().execute_with(|| {
+        let id = submit_standard_proposal(1);
+        let proposal = BelizeGovernance::proposals(id).unwrap();
+        run_to_block(proposal.voting_start + 1);
+        assert_ok!(BelizeGovernance::cast_vote(
+            RuntimeOrigin::signed(1),
+            id,
+            0,
+            1
+        ));
+        assert_ok!(BelizeGovernance::cast_vote(
+            RuntimeOrigin::signed(2),
+            id,
+            0,
+            1
+        ));
+        assert_ok!(BelizeGovernance::cast_vote(
+            RuntimeOrigin::signed(3),
+            id,
+            1,
+            1
+        ));
+        run_to_block(proposal.voting_end + 1);
+        assert_ok!(BelizeGovernance::finalize_proposal(
+            RuntimeOrigin::signed(1),
+            id
+        ));
+        // A second finalize call must not re-open or overwrite the result.
+        assert_noop!(
+            BelizeGovernance::finalize_proposal(RuntimeOrigin::signed(2), id),
+            Error::<Test>::ProposalAlreadyFinalized
+        );
     });
 }
 
@@ -2070,7 +2264,111 @@ fn reveal_vote_works() {
             proposal_id,
             1u64
         ));
+        // Reveal counts toward the quarterly participation audit like cast_vote
+        assert_eq!(crate::AccountVoteParticipation::<Test>::get(1u64).1, 1);
     });
+}
+
+#[test]
+fn commit_vote_blocked_for_restricted_account() {
+    new_test_ext().execute_with(|| {
+        let proposal_id = submit_standard_proposal(1);
+        System::set_block_number(28_801);
+        assert_noop!(
+            BelizeGovernance::commit_vote(RuntimeOrigin::signed(999), proposal_id, [0u8; 32]),
+            Error::<Test>::InsufficientCompliance
+        );
+    });
+}
+
+#[test]
+fn commit_vote_blocked_for_flagged_account() {
+    new_test_ext().execute_with(|| {
+        let proposal_id = submit_standard_proposal(1);
+        System::set_block_number(28_801);
+        assert_noop!(
+            BelizeGovernance::commit_vote(RuntimeOrigin::signed(998), proposal_id, [0u8; 32]),
+            Error::<Test>::BehaviorCooldownActive
+        );
+    });
+}
+
+#[test]
+fn reveal_vote_blocked_for_restricted_account() {
+    new_test_ext().execute_with(|| {
+        let proposal_id = submit_standard_proposal(1);
+        System::set_block_number(28_801);
+        assert_noop!(
+            BelizeGovernance::reveal_vote(
+                RuntimeOrigin::signed(999),
+                proposal_id,
+                0u8,
+                [1u8; 32],
+                1u8,
+            ),
+            Error::<Test>::InsufficientCompliance
+        );
+    });
+}
+
+#[test]
+fn reveal_vote_blocked_for_flagged_account() {
+    new_test_ext().execute_with(|| {
+        let proposal_id = submit_standard_proposal(1);
+        System::set_block_number(28_801);
+        assert_noop!(
+            BelizeGovernance::reveal_vote(
+                RuntimeOrigin::signed(998),
+                proposal_id,
+                0u8,
+                [1u8; 32],
+                1u8,
+            ),
+            Error::<Test>::BehaviorCooldownActive
+        );
+    });
+}
+
+#[test]
+fn reveal_vote_includes_delegation_bonus() {
+    let reveal_weight = |delegate: bool| -> u32 {
+        new_test_ext().execute_with(|| {
+            let proposal_id = submit_standard_proposal(1);
+            if delegate {
+                assert_ok!(BelizeGovernance::delegate_vote(
+                    RuntimeOrigin::signed(4),
+                    1u64,
+                    None
+                ));
+            }
+            System::set_block_number(28_801);
+            let salt = [3u8; 32];
+            let mut preimage = [0u8; 33];
+            preimage[0] = 0u8; // Aye
+            preimage[1..].copy_from_slice(&salt);
+            let commitment = sp_io::hashing::blake2_256(&preimage);
+            assert_ok!(BelizeGovernance::commit_vote(
+                RuntimeOrigin::signed(1),
+                proposal_id,
+                commitment,
+            ));
+            assert_ok!(BelizeGovernance::reveal_vote(
+                RuntimeOrigin::signed(1),
+                proposal_id,
+                0u8,
+                salt,
+                0u8,
+            ));
+            crate::Votes::<Test>::get(proposal_id, 1u64).unwrap().weight
+        })
+    };
+
+    let without_delegation = reveal_weight(false);
+    let with_delegation = reveal_weight(true);
+    assert!(
+        with_delegation > without_delegation,
+        "reveal_vote must include delegated voting power like cast_vote"
+    );
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2851,6 +3149,26 @@ fn claim_participation_reward_proposal_type_works() {
             1u8
         ));
         assert_eq!(Balances::free_balance(4u64), before + reward);
+    });
+}
+
+#[test]
+fn claim_participation_reward_blocked_for_restricted_account() {
+    new_test_ext().execute_with(|| {
+        assert_noop!(
+            BelizeGovernance::claim_participation_reward(RuntimeOrigin::signed(999), 2u8),
+            Error::<Test>::InsufficientCompliance
+        );
+    });
+}
+
+#[test]
+fn claim_participation_reward_blocked_for_flagged_account() {
+    new_test_ext().execute_with(|| {
+        assert_noop!(
+            BelizeGovernance::claim_participation_reward(RuntimeOrigin::signed(998), 2u8),
+            Error::<Test>::BehaviorCooldownActive
+        );
     });
 }
 

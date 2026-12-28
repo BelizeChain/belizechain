@@ -139,6 +139,45 @@ ignore = [
     # pin-utils 0.1.0, reached via wasm-timer 0.2.5 <- sc-network. Advisory
     # published 2026-10-01; no patched version exists upstream.
     "RUSTSEC-2026-0441",
+
+    # ── Added 2026-12-27 (security audit) ───────────────────────────────────
+    # hickory-proto 0.24.4 / hickory-resolver 0.24.4 — SDK-pinned DNS stack.
+    # Paths:
+    #   hickory-resolver 0.24.4 <- libp2p-dns 0.42.0 <- libp2p 0.54.1
+    #                          <- sc-network 0.60.0 <- belizechain-node
+    #   hickory-proto 0.24.4 <- hickory-resolver 0.24.4
+    #   hickory-proto 0.24.4 <- libp2p-mdns 0.46.0 <- libp2p 0.54.1
+    # All are fixed in >=0.26.2; polkadot-sdk rev 7a8daa68 pins libp2p 0.54.1,
+    # which requires hickory ^0.24, so only an SDK bump clears them.
+    # Scope: libp2p-dns is used only for /dns/ multiaddrs and testnet-spec.json
+    # sets bootNodes: []. DNSSEC validation is off by default in hickory-resolver
+    # 0.24.4 (ResolverOpts::validate defaults to false), which bounds the
+    # DNSSEC-proof advisories; the text/parser and memory-amplification
+    # advisories remain theoretically reachable on /dns/ peer addresses.
+    "RUSTSEC-2026-0487",
+    "RUSTSEC-2026-0489",
+    "RUSTSEC-2026-0490",
+    "RUSTSEC-2026-0491",
+    "RUSTSEC-2026-0505",
+    "RUSTSEC-2026-0511",
+    "RUSTSEC-2026-0512",
+    "RUSTSEC-2026-0514",
+    "RUSTSEC-2026-0530",
+    "RUSTSEC-2026-0531",
+    "RUSTSEC-2026-0550",
+    "RUSTSEC-2026-0551",
+
+    # curve25519-dalek 4.1.3 — AVX-512 backend scalar-multiplication bug.
+    # Advisory scope for 4.0.0–4.1.3: requires building with nightly Rust and an
+    # AVX-512-capable CPU. This workspace pins stable Rust 1.90.0
+    # (rust-toolchain.toml), so that backend is not enabled. Patched only in
+    # 5.1.0; ed25519-dalek 2.2.0 and sp-statement-store 29.0.0 pin ^4.
+    "RUSTSEC-2026-0620",
+
+    # chrono 0.4.44 is unmaintained (all versions, no CVE). SDK-pinned via
+    # sc-cli and sc-telemetry, node-only (absent from runtime/wasm). Replacement
+    # belongs upstream in polkadot-sdk; no local upgrade exists.
+    "RUSTSEC-2026-0543",
 ]
 
 # Present in the graph but NOT listed above, because cargo-deny does not report
@@ -153,6 +192,11 @@ ignore = [
 
 # NOT in the graph at all — lockfile-only, so cargo-deny cannot see it and an
 # entry here would never fire (a suppression that cannot fire protects nothing):
+#   - libp2p-quic 0.11.1 (RUSTSEC-2026-0525) and its lockfile-only quinn copies.
+#     Reachable only through libp2p's OPTIONAL `quic` feature; sc-network does
+#     not enable it, so `cargo tree -i libp2p-quic@0.11.1 --target all` prints
+#     nothing. Cargo keeps it in Cargo.lock; the ignore lives in
+#     .github/workflows/security-audit.yml, not here.
 #   - rustls-webpki 0.101.7 (RUSTSEC-2026-0382) distrusted emSign roots.
 #     Reachable only through libp2p's OPTIONAL `quic` feature (libp2p 0.54.1:
 #     `quic = ["dep:libp2p-quic"]` -> libp2p-quic -> libp2p-tls 0.5.0 ->

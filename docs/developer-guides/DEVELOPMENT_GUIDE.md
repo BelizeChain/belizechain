@@ -595,7 +595,7 @@ See `CONTRIBUTING.md` for detailed contribution guidelines.
 
 - **Technical Issues**: Open GitHub issue with `[BUG]` prefix
 - **Feature Requests**: Open GitHub issue with `[FEATURE]` prefix
-- **Security Issues**: Email security@belizechain.org (pending)
+- **Security Issues**: GitHub private vulnerability reporting: https://github.com/BelizeChain/belizechain/security/advisories/new
 - **General Questions**: Discord server (link TBD)
 
 ---

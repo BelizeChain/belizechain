@@ -505,4 +505,4 @@ await sdk.api.tx.utility.batch(calls).signAndSend(alice, ({ status }) => {
 - **Domain Search**: https://bns.belizechain.org — planned, not yet published
 - **Discord**: #bns-support channel
 - **Troubleshooting**: https://belizechain.org/docs/belizechain/bns
-- **Report Issues**: security@belizechain.org
+- **Report Issues**: GitHub private vulnerability reporting — https://github.com/BelizeChain/belizechain/security/advisories/new

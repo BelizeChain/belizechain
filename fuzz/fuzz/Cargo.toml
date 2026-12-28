@@ -1,0 +1,26 @@
+[package]
+name = "belizechain-fuzz-targets"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+arbitrary = { version = "1", features = ["derive"] }
+belizechain-fuzz = { path = ".." }
+
+[[bin]]
+name = "governance_math"
+path = "fuzz_targets/governance_math.rs"
+doc = false
+
+[[bin]]
+name = "staking_quality"
+path = "fuzz_targets/staking_quality.rs"
+doc = false
+
+[workspace]
+members = ["."]

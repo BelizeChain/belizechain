@@ -489,7 +489,7 @@ Generated on 1st of each month:
 - **Prometheus**: bound to the operator network (Ceiba)
 - **Bug Bounty**: program not yet launched
 - **Incident History**: status page planned (not yet published)
-- **Contact**: security@belizechain.org
+- **Contact**: GitHub private vulnerability reporting — https://github.com/BelizeChain/belizechain/security/advisories/new
 
 ---
 

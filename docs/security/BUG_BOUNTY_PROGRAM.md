@@ -125,9 +125,9 @@ on the `pallet-contracts` runtime pallet.
 ### 2.2 Out-of-Scope Assets (❌ NOT Eligible for Bounties)
 
 **Excluded Components:**
-- **Nawal AI** (`nawal/`) - Separate bug bounty program (contact: ai-security@belizechain.org)
-- **Kinich Quantum** (`kinich/`) - Separate program (quantum-security@belizechain.org)
-- **Pakit Storage** (`pakit/`) - Separate program (storage-security@belizechain.org)
+- **Nawal AI** (`nawal/`) - Separate bug bounty program (see the repository's security policy)
+- **Kinich Quantum** (`kinich/`) - Separate program (see the repository's security policy)
+- **Pakit Storage** (`pakit/`) - Separate program (see the repository's security policy)
 - **Third-Party Dependencies:**
   - Substrate framework (report to Parity Technologies)
   - Polkadot.js library (report to Web3 Foundation)
@@ -409,10 +409,9 @@ let new_balance = balance.checked_add(amount)
 3. Submit report
 4. Track status in dashboard
 
-**Email (Emergency Only):**
-- If platforms are down, email: security@belizechain.org
-- Use PGP encryption (key: https://keys.openpgp.org/search?q=security@belizechain.org)
-- Subject line: "CRITICAL VULNERABILITY - [Component Name]"
+**GitHub Private Vulnerability Reporting (always available):**
+- https://github.com/BelizeChain/belizechain/security/advisories/new
+- Submit privately; do not open a public issue
 
 ---
 
@@ -460,9 +459,7 @@ let new_balance = balance.checked_add(amount)
 ### 4.3 Communication Channels
 
 **Primary Contact:**
-- **Email:** security@belizechain.org (monitored 24/7)
-- **PGP Key:** https://keys.openpgp.org/search?q=security@belizechain.org
-- **Signal:** +501-XXX-XXXX (encrypted messaging)
+- **GitHub Private Vulnerability Reporting:** https://github.com/BelizeChain/belizechain/security/advisories/new
 
 **Platform Support:**
 - **HackerOne:** Direct messaging within platform
@@ -749,7 +746,7 @@ We will NOT pursue legal action if you:
 **A:** We follow CVSS v3.1 scoring. If you disagree, we'll explain our reasoning. Final decision by Security Lead, but we're open to discussion.
 
 ### Q9: Can I test the federated learning integration?
-**A:** Nawal AI has a separate bug bounty program. Contact: ai-security@belizechain.org
+**A:** Nawal AI is a separate repository with its own security process; report through its repository's private vulnerability reporting.
 
 ### Q10: What if I accidentally exploit mainnet?
 **A:** Contact us IMMEDIATELY (security-emergency@belizechain.org). If unintentional and you cooperate, we won't take legal action. Return any stolen funds.
@@ -853,9 +850,7 @@ By participating in this bug bounty program, you agree to:
 ## 12. Contact Information
 
 **Bug Bounty Program Team:**
-- **Email:** security@belizechain.org
-- **PGP Key:** https://keys.openpgp.org/search?q=security@belizechain.org
-- **Signal:** +501-XXX-XXXX (encrypted)
+- **GitHub Private Vulnerability Reporting:** https://github.com/BelizeChain/belizechain/security/advisories/new
 
 **Platforms:**
 - **HackerOne:** https://hackerone.com/belizechain

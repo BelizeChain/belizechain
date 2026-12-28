@@ -403,7 +403,7 @@ pub balances: Vec<(AccountId, Balance)>,
 
 ### Responsible Disclosure Process
 
-1. **Report privately** to security@belizechain.org
+1. **Report privately** via GitHub private vulnerability reporting: https://github.com/BelizeChain/belizechain/security/advisories/new
 2. **Include details**: Contract address, vulnerability description, PoC
 3. **Wait 90 days** for patch before public disclosure
 4. **Receive bounty**: Up to 50,000 DALLA for critical vulnerabilities
@@ -448,7 +448,7 @@ pub balances: Vec<(AccountId, Balance)>,
 
 ### Contact
 
-- **Emergency**: security@belizechain.org
+- **Emergency**: https://github.com/BelizeChain/belizechain/security/advisories/new
 - **Discord**: #security channel
 - **PGP Key**: https://belizechain.org/security.asc
 

@@ -334,7 +334,7 @@ async function getProposals() {
 
 ### Report Bugs
 - **GitHub Issues**: github.com/belizechain/belizechain/issues
-- **Security Issues**: security@belizechain.org (private)
+- **Security Issues**: [GitHub private vulnerability reporting](https://github.com/BelizeChain/belizechain/security/advisories/new) (private)
 
 ### Community Resources
 - **Stack Overflow**: Tag `belizechain`

@@ -195,6 +195,63 @@ fn join_consensus_validator_rejects_invalid_signature() {
     });
 }
 
+#[test]
+fn join_consensus_validator_requires_sufficient_balance() {
+    new_test_ext().execute_with(|| {
+        // NO_FUNDS holds 100_000 — meets MinConsensusStake (1_000_000) on paper,
+        // but cannot cover the lock.
+        assert_noop!(
+            Consensus::join_consensus_validator(
+                RuntimeOrigin::signed(NO_FUNDS),
+                1_000_000,
+                test_pq_signature(128),
+            ),
+            Error::<Test>::InsufficientStake
+        );
+    });
+}
+
+#[test]
+fn join_consensus_validator_rejected_while_unbonding() {
+    new_test_ext().execute_with(|| {
+        assert_ok!(Consensus::join_consensus_validator(
+            RuntimeOrigin::signed(ALICE),
+            5_000_000,
+            test_pq_signature(128),
+        ));
+        assert_ok!(Consensus::leave_validator(RuntimeOrigin::signed(ALICE)));
+
+        // The old stake is still locked; rejoining would let the pending unbond
+        // withdraw remove the lock backing the new stake.
+        assert_noop!(
+            Consensus::join_consensus_validator(
+                RuntimeOrigin::signed(ALICE),
+                5_000_000,
+                test_pq_signature(128),
+            ),
+            Error::<Test>::AlreadyUnbonding
+        );
+    });
+}
+
+#[test]
+fn withdraw_validator_unbonded_refuses_active_validator() {
+    new_test_ext().execute_with(|| {
+        assert_ok!(Consensus::join_consensus_validator(
+            RuntimeOrigin::signed(ALICE),
+            5_000_000,
+            test_pq_signature(128),
+        ));
+        // Simulate a stale unbond record alongside an active validator.
+        crate::PendingValidatorUnbonds::<Test>::insert(ALICE, (5_000_000u128, 0u64));
+
+        assert_noop!(
+            Consensus::withdraw_validator_unbonded(RuntimeOrigin::signed(ALICE)),
+            Error::<Test>::ValidatorAlreadyActive
+        );
+    });
+}
+
 // ============================================================================
 // AI Model Validation Tests
 // ============================================================================

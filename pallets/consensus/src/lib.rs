@@ -780,6 +780,20 @@ pub mod pallet {
                 Error::<T>::ValidatorAlreadyActive
             );
 
+            // Do not allow rejoining while an unbond is pending: the old stake
+            // is still locked under `AI_WORK_LOCK_ID`, and withdrawing that
+            // unbond would remove the lock backing the new stake.
+            ensure!(
+                !PendingValidatorUnbonds::<T>::contains_key(&who),
+                Error::<T>::AlreadyUnbonding
+            );
+
+            // The account must actually hold the balance it is locking.
+            ensure!(
+                T::Currency::free_balance(&who) >= stake_amount,
+                Error::<T>::InsufficientStake
+            );
+
             // Lock stake
             T::Currency::set_lock(
                 AI_WORK_LOCK_ID,
@@ -1270,6 +1284,13 @@ pub mod pallet {
             let current_block = frame_system::Pallet::<T>::block_number();
             ensure!(current_block >= unlock_at, Error::<T>::UnbondingNotReady);
 
+            // Defense in depth: never release the stake lock while the account
+            // is active as a validator.
+            ensure!(
+                !ValidatorByAccount::<T>::contains_key(&who),
+                Error::<T>::ValidatorAlreadyActive
+            );
+
             // Remove pending unbond and release the lock
             PendingValidatorUnbonds::<T>::remove(&who);
             T::Currency::remove_lock(AI_WORK_LOCK_ID, &who);
@@ -1589,3 +1610,6 @@ mod mock;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod proptests;

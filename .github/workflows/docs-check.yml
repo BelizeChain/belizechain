@@ -60,7 +60,7 @@ jobs:
     name: 📄 Docs claims vs reality (this repo)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
 
       - name: Run doc-claims checker
         run: ./scripts/doc-claims/check-doc-claims.sh .
@@ -100,7 +100,7 @@ jobs:
       - name: Mint a GitHub App installation token
         id: app
         if: steps.creds.outputs.mode == 'app'
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e  # v3
         with:
           # `app-id` is the documented legacy input and takes the numeric App ID
           # (5805299), which is what BELIECHAIN_APP_ID holds. The newer `client-id`
@@ -196,13 +196,13 @@ jobs:
       # All repos land as siblings under $GITHUB_WORKSPACE, which is exactly the
       # layout the checker's workspace-mode detection expects.
       - name: Check out this repo
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
           path: belizechain
 
       - name: Check out sibling repos
         if: steps.token.outputs.present == 'true'
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
           # No `token:` — `ui` is public, and the credential is scoped to the
           # private six only, so passing it here would 404.
@@ -211,7 +211,7 @@ jobs:
 
       - name: Check out infrastructure
         if: steps.token.outputs.present == 'true'
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
           repository: ${{ github.repository_owner }}/infra
           token: ${{ steps.app.outputs.token || secrets.BELIECHAIN_CI_TOKEN }}
@@ -219,7 +219,7 @@ jobs:
 
       - name: Check out kinich-quantum
         if: steps.token.outputs.present == 'true'
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
           repository: ${{ github.repository_owner }}/kinich-quantum
           token: ${{ steps.app.outputs.token || secrets.BELIECHAIN_CI_TOKEN }}
@@ -227,7 +227,7 @@ jobs:
 
       - name: Check out nawal-ai
         if: steps.token.outputs.present == 'true'
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
           repository: ${{ github.repository_owner }}/nawal-ai
           token: ${{ steps.app.outputs.token || secrets.BELIECHAIN_CI_TOKEN }}
@@ -235,7 +235,7 @@ jobs:
 
       - name: Check out pakit-storage
         if: steps.token.outputs.present == 'true'
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
           repository: ${{ github.repository_owner }}/pakit-storage
           token: ${{ steps.app.outputs.token || secrets.BELIECHAIN_CI_TOKEN }}
@@ -243,7 +243,7 @@ jobs:
 
       - name: Check out gem
         if: steps.token.outputs.present == 'true'
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
           repository: ${{ github.repository_owner }}/gem
           token: ${{ steps.app.outputs.token || secrets.BELIECHAIN_CI_TOKEN }}
@@ -251,7 +251,7 @@ jobs:
 
       - name: Check out belizechain.org
         if: steps.token.outputs.present == 'true'
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
           repository: ${{ github.repository_owner }}/belizechain.org
           token: ${{ steps.app.outputs.token || secrets.BELIECHAIN_CI_TOKEN }}

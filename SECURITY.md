@@ -2,20 +2,25 @@
 
 ## Supported Versions
 
-Use this section to tell people about which versions of your project are
-currently being supported with security updates.
+Security fixes are applied to the current `belizechain` branch and the live
+Ceiba testnet runtime.
 
 | Version | Supported          |
 | ------- | ------------------ |
-| 5.1.x   | :white_check_mark: |
-| 5.0.x   | :x:                |
-| 4.0.x   | :white_check_mark: |
-| < 4.0   | :x:                |
+| `belizechain` (current) | :white_check_mark: |
+| older releases | :x: |
 
 ## Reporting a Vulnerability
 
-Use this section to tell people how to report a vulnerability.
+**Do NOT open a public GitHub issue for a security vulnerability.**
 
-Tell them where to go, how often they can expect to get an update on a
-reported vulnerability, what to expect if the vulnerability is accepted or
-declined, etc.
+Report it privately through GitHub's Private Vulnerability Reporting:
+
+https://github.com/BelizeChain/belizechain/security/advisories/new
+
+Include the affected component/file, commit or runtime version, reproduction
+steps or proof of concept, and impact assessment. Maintainers will acknowledge,
+triage, and coordinate disclosure through the advisory.
+
+Note: `security@belizechain.org` is not an operational contact and must not be
+used.

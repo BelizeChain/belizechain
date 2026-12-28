@@ -336,7 +336,7 @@ Check [Troubleshooting Guide](operations/troubleshooting.md).
 1. **GitHub Issues**: https://github.com/belizechain/belizechain/issues
 2. **Discord**: https://discord.gg/belizechain (#support channel)
 3. **Email**: support@belizechain.org
-4. **Bug bounty**: security@belizechain.org (for vulnerabilities)
+4. **Bug bounty**: [GitHub private vulnerability reporting](https://github.com/BelizeChain/belizechain/security/advisories/new) (for vulnerabilities)
 
 ### Where can I get help?
 

@@ -393,7 +393,7 @@
 - **Penetration Testing**: Quarterly
 - **Code Reviews**: All PRs require 2 approvals
 
-**Report Issues**: security@belizechain.org
+**Report Issues**: https://github.com/BelizeChain/belizechain/security/advisories/new
 
 ---
 
@@ -430,7 +430,7 @@
 - Office Hours: Fridays 2-4pm (by appointment)
 
 ### For Auditors
-- Email: security@belizechain.org
+- GitHub private vulnerability reporting: https://github.com/BelizeChain/belizechain/security/advisories/new
 - NDA Required: Yes (contact for details)
 
 ### For Integrators

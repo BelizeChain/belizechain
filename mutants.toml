@@ -1,0 +1,23 @@
+# cargo-mutants configuration for belizechain.
+#
+# Run: cargo mutants -p pallet-belize-governance -- --lib
+# Surviving mutants point at assertions the test suite is missing; this is the
+# check that catches "tests execute the line but never verify the behaviour"
+# defects such as the missing gates found in the 2026-12 audit reports.
+examine_globs = [
+    "pallets/*/src/**/*.rs",
+    "runtime/src/**/*.rs",
+]
+exclude_globs = [
+    "**/tests.rs",
+    "**/proptests.rs",
+    "**/mock.rs",
+    "**/benchmarking.rs",
+    "**/weights.rs",
+    "**/migrations.rs",
+]
+exclude_re = [
+    "set_code",
+]
+timeout = 180
+build_timeout = 600

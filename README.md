@@ -303,7 +303,7 @@ statement about the tree. A copy remains under `audit_results/old_audits/` as hi
 
 🔐 **Found a security vulnerability?** Report it responsibly:
 
-- **Email**: security@belizechain.org (PGP key available)
+- **Private report**: https://github.com/BelizeChain/belizechain/security/advisories/new
 - **Bug Bounty**: Up to $10,000 for critical vulnerabilities
 - **Response Time**: Within 24 hours for critical issues
 
@@ -446,7 +446,7 @@ Launch your own testnet node in seconds:
 | 💬 **GitHub Discussions** | [Discussions](https://github.com/belizechain/belizechain/discussions) |
 | 🐛 **Issues** | [GitHub Issues](https://github.com/belizechain/belizechain/issues) |
 | 📧 **General Inquiries** | info@belizechain.org |
-| 🔒 **Security** | security@belizechain.org |
+| 🔒 **Security** | [GitHub private vulnerability report](https://github.com/BelizeChain/belizechain/security/advisories/new) |
 
 </div>
 

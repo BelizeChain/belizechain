@@ -527,9 +527,8 @@ All features must respect:
 **DO NOT** open public issues for security vulnerabilities.
 
 Instead:
-1. Email security concerns to: [security@belizechain.org]
-2. Use PGP encryption if possible (key available on website)
-3. Include detailed steps to reproduce
+1. Report security concerns privately via [GitHub private vulnerability reporting](https://github.com/BelizeChain/belizechain/security/advisories/new)
+2. Include detailed steps to reproduce
 4. Allow reasonable time for fix before public disclosure (90 days)
 
 ## Recognition

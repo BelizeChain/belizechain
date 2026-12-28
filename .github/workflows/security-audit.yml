@@ -36,7 +36,7 @@ jobs:
     name: 🔒 Cargo Audit
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
 
       - name: Install Rust toolchain
         # The @1.90.0 ref itself pins the toolchain. This action has NO
@@ -125,6 +125,34 @@ jobs:
           # Cannot be bumped: sp-maybe-compressed-blob takes `zstd` from the SDK
           # workspace, pinned at 0.12.x; zstd-safe 7.4 arrives only when that
           # moves. Tripwired by the "zstd 0.13" step below.
+          #
+          # ── Added 2026-12-27 (security audit) ──────────────────────────────
+          # A `cargo update` pass fixed the bumpable set: fips204 0.4.6 -> 0.5.2
+          # (two ML-DSA advisories), wasmtime 36.0.20 -> 36.0.25 (14 advisories),
+          # serde_json 1.0.151 -> 1.0.157, url 2.5.8 -> 2.5.9, snow 0.9.6 -> 0.9.7,
+          # quinn-proto 0.11.18 -> 0.11.19, quinn-udp 0.5.14 -> 0.5.16,
+          # libz-sys 1.1.31 -> 1.1.33, ark-crypto-primitives 0.5.0 -> 0.5.1, plus
+          # yanked serde 1.0.229 -> 1.0.230 and pin-project-lite 0.2.17 -> 0.2.19.
+          #
+          # What remains is SDK-pinned:
+          #   RUSTSEC-2026-0487/0489/0490/0491/0505/0511/0512/0514/0530/0531/
+          #   0550/0551 — hickory-proto 0.24.4 and hickory-resolver 0.24.4 via
+          #   libp2p-dns 0.42.0 / libp2p-mdns 0.46.0 <- libp2p 0.54.1
+          #   <- sc-network 0.60.0. Fixed in >=0.26.2; libp2p 0.54.1 requires
+          #   hickory ^0.24. DNS is only used for /dns/ multiaddrs and
+          #   testnet-spec.json sets bootNodes: []. hickory-resolver 0.24.4
+          #   defaults ResolverOpts::validate to false, so the DNSSEC-proof
+          #   advisories are gated off; the parser/memory-amplification ones are
+          #   accepted as SDK-blocked.
+          #   RUSTSEC-2026-0620 — curve25519-dalek 4.1.3 AVX-512 backend bug.
+          #   For 4.0.0–4.1.3 the advisory requires nightly Rust + AVX-512 CPU;
+          #   this workspace pins stable 1.90.0 (rust-toolchain.toml). Fixed only
+          #   in 5.1.0, a major pinned by ed25519-dalek 2.2.0/sp-statement-store.
+          #   RUSTSEC-2026-0525 — libp2p-quic 0.11.1. LOCKFILE-ONLY: optional
+          #   libp2p `quic` feature, absent from `cargo tree -i libp2p-quic@0.11.1`
+          #   even with --target all; same class as rustls-webpki 0.101.7. Only
+          #   cargo-audit sees it (cargo-deny's feature graph does not), so it is
+          #   listed here and not in deny.toml. Tripwired below.
           cargo audit \
             --ignore RUSTSEC-2025-0009 \
             --ignore RUSTSEC-2025-0010 \
@@ -172,6 +200,20 @@ jobs:
             --ignore RUSTSEC-2026-0387 \
             --ignore RUSTSEC-2026-0403 \
             --ignore RUSTSEC-2026-0441 \
+            --ignore RUSTSEC-2026-0487 \
+            --ignore RUSTSEC-2026-0489 \
+            --ignore RUSTSEC-2026-0490 \
+            --ignore RUSTSEC-2026-0491 \
+            --ignore RUSTSEC-2026-0505 \
+            --ignore RUSTSEC-2026-0511 \
+            --ignore RUSTSEC-2026-0512 \
+            --ignore RUSTSEC-2026-0514 \
+            --ignore RUSTSEC-2026-0525 \
+            --ignore RUSTSEC-2026-0530 \
+            --ignore RUSTSEC-2026-0531 \
+            --ignore RUSTSEC-2026-0550 \
+            --ignore RUSTSEC-2026-0551 \
+            --ignore RUSTSEC-2026-0620 \
             2>&1 | tee cargo_audit_output.txt
         continue-on-error: false
 
@@ -241,9 +283,53 @@ jobs:
 
           exit "$failed"
 
+      - name: Assert SDK-pinned advisories still match their triage
+        # The 2026-12-27 ignores above have a concrete reason: the affected
+        # crates are still pinned by polkadot-sdk 7a8daa68. The moment that
+        # stops being true the suppressions must be re-triaged, so this step
+        # fails on any mismatch instead of letting a stale ignore linger.
+        run: |
+          set -o pipefail
+          failed=0
+          graph="$(cargo tree --locked -p belizechain-node -e normal --prefix none 2>/dev/null)"
+
+          # hickory 0.24.4: if either copy is gone, the SDK moved and the 12
+          # DNS ignores may no longer be needed.
+          if printf '%s\n' "$graph" | grep -q 'hickory-proto v0\.24\.4'; then
+            echo "OK: hickory-proto 0.24.4 still present — DNS ignores still justified"
+          else
+            echo "::error::hickory-proto 0.24.4 is gone from the node graph — re-triage the 2026-12-27 DNS ignores"
+            failed=1
+          fi
+          if printf '%s\n' "$graph" | grep -q 'hickory-resolver v0\.24\.4'; then
+            echo "OK: hickory-resolver 0.24.4 still present — RUSTSEC-2026-0514 still justified"
+          else
+            echo "::error::hickory-resolver 0.24.4 is gone from the node graph — re-triage RUSTSEC-2026-0514"
+            failed=1
+          fi
+
+          # curve25519-dalek 4.1.3: if it clears, remove RUSTSEC-2026-0620.
+          if printf '%s\n' "$graph" | grep -q 'curve25519-dalek v4\.1\.3'; then
+            echo "OK: curve25519-dalek 4.1.3 still present — RUSTSEC-2026-0620 ignore still justified"
+          else
+            echo "::error::curve25519-dalek 4.1.3 is gone from the node graph — re-triage RUSTSEC-2026-0620"
+            failed=1
+          fi
+
+          # libp2p-quic 0.11.1: RUSTSEC-2026-0525 is ignored only because the
+          # optional quic feature is off. If it becomes reachable, fail.
+          if printf '%s\n' "$graph" | grep -q 'libp2p-quic v0\.11\.1'; then
+            echo "::error::RUSTSEC-2026-0525 is ignored, but libp2p-quic 0.11.1 is now in the node graph"
+            failed=1
+          else
+            echo "OK: libp2p-quic 0.11.1 remains absent from the node graph"
+          fi
+
+          exit "$failed"
+
       - name: Upload audit results
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         with:
           name: cargo-audit-results
           path: cargo_audit_output.txt
@@ -254,7 +340,7 @@ jobs:
     name: 🛡️ Cargo Deny
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
 
       - name: Install cargo-deny
         run: |
@@ -271,7 +357,7 @@ jobs:
     name: 📦 Yanked Crate Check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@1.90.0
@@ -355,16 +441,33 @@ jobs:
             --ignore RUSTSEC-2026-0387 \
             --ignore RUSTSEC-2026-0403 \
             --ignore RUSTSEC-2026-0441 \
+            --ignore RUSTSEC-2026-0487 \
+            --ignore RUSTSEC-2026-0489 \
+            --ignore RUSTSEC-2026-0490 \
+            --ignore RUSTSEC-2026-0491 \
+            --ignore RUSTSEC-2026-0505 \
+            --ignore RUSTSEC-2026-0511 \
+            --ignore RUSTSEC-2026-0512 \
+            --ignore RUSTSEC-2026-0514 \
+            --ignore RUSTSEC-2026-0525 \
+            --ignore RUSTSEC-2026-0530 \
+            --ignore RUSTSEC-2026-0531 \
+            --ignore RUSTSEC-2026-0550 \
+            --ignore RUSTSEC-2026-0551 \
+            --ignore RUSTSEC-2026-0620 \
             2>&1
 
   # ── 4. Dependabot alerts — the advisories RustSec does not carry ──────────
   #
   # `cargo audit` and `cargo deny` both read the RustSec advisory database.
   # Some GitHub-reviewed advisories never reach it, so a crate can be reported by
-  # Dependabot while both scanners report clean. That gap is real and was found
-  # on 2026-10-23: GHSA-5j98-2g5x-46v6 (hickory-resolver — DNSSEC validation
-  # failures obscured) is reported by Dependabot and by neither scanner, because
-  # RustSec has no hickory-resolver entry at all.
+  # Dependabot while both scanners report clean. That gap was found on
+  # 2026-10-23: GHSA-5j98-2g5x-46v6 (hickory-resolver — DNSSEC validation
+  # failures obscured) was reported by Dependabot while neither scanner saw it,
+  # because RustSec had no hickory-resolver entry then. RustSec has since added
+  # the 0.24.4 hickory-resolver advisories (RUSTSEC-2026-0514 among them); this
+  # job remains the compensating control for GitHub-reviewed advisories with no
+  # RustSec entry.
   #
   # This job is the compensating control: it reads the alerts GitHub has already
   # computed for this repo, so the same database gap cannot blind it. Accepted
@@ -408,7 +511,7 @@ jobs:
             echo "::warning::Dependabot alerts unchecked - see job summary"
           fi
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         if: steps.token.outputs.present == 'true'
 
       - name: Fail on unacknowledged high/critical Dependabot alerts

@@ -739,7 +739,7 @@ bantime = 3600
 ## 🆘 Security Resources
 
 **Report vulnerabilities**:
-- Email: security@belizechain.org
+- GitHub private vulnerability reporting: https://github.com/BelizeChain/belizechain/security/advisories/new
 - Bug bounty: https://belizechain.org/bug-bounty
 
 **Security updates**:

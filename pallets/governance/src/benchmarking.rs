@@ -917,6 +917,15 @@ mod benchmarks {
             now,
             now.saturating_add(1_000u32.into()),
         );
+        // Worst case: the override actually runs `execute_action`.
+        Proposals::<T>::mutate(proposal_id, |maybe| {
+            if let Some(proposal) = maybe {
+                proposal.action = Some(ProposalAction::ParameterChange {
+                    parameter: GovernanceParameter::VotingPeriod,
+                    new_value: 50_400u32,
+                });
+            }
+        });
         activate_emergency::<T>();
         let justification: Vec<u8> = b"Immediate action required".to_vec();
 

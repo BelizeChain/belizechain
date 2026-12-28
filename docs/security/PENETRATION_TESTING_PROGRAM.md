@@ -1223,7 +1223,7 @@ PROHIBITED ACTIONS:
 - No DoS on production (coordinate staging DoS tests)
 
 EMERGENCY CONTACT:
-- Security Lead: security@belizechain.org
+- Security Lead: GitHub private vulnerability reporting — https://github.com/BelizeChain/belizechain/security/advisories/new
 - Phone: +501-XXX-XXXX (24/7)
 
 This authorization is valid from [START DATE] to [END DATE].

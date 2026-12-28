@@ -463,7 +463,7 @@ Configuration: `deny.toml`
 
 **We welcome security researchers to report vulnerabilities.**
 
-1. Email: security@belizechain.org (PGP key available)
+1. GitHub private vulnerability reporting: https://github.com/BelizeChain/belizechain/security/advisories/new
 2. Do NOT publicly disclose until patched
 3. Provide detailed reproduction steps
 4. Allow 90 days for fix before public disclosure

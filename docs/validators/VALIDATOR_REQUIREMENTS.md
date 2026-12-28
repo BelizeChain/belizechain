@@ -413,7 +413,7 @@ Find critical issues, earn rewards:
 - **High**: 10,000 DALLA (performance, data loss)
 - **Medium**: 2,500 DALLA (UX, minor bugs)
 
-Submit via: `security@belizechain.org`
+Submit via GitHub private vulnerability reporting: https://github.com/BelizeChain/belizechain/security/advisories/new
 
 ### Performance Bonuses (Mainnet)
 

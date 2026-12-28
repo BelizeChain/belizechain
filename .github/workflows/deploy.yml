@@ -26,7 +26,7 @@ jobs:
     name: Formatting and Lint
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
 
       # See the note on the identical step in `test`. clippy compiles every
       # crate in the workspace, so it fills the same ~14 GB just like a test run.
@@ -78,7 +78,7 @@ jobs:
           echo "LIBCLANG_PATH=$(${LLVM_CONFIG_BIN} --libdir)" >> "$GITHUB_ENV"
 
       - name: Cache cargo registry and build output
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6
         with:
           path: |
             ~/.cargo/registry
@@ -97,7 +97,7 @@ jobs:
     name: Rust Tests
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
 
       # The GitHub runner image arrives with ~14 GB free because ~30 GB of
       # preinstalled toolchains sit in paths the Rust build never touches.
@@ -153,7 +153,7 @@ jobs:
           echo "LIBCLANG_PATH=$(${LLVM_CONFIG_BIN} --libdir)" >> "$GITHUB_ENV"
 
       - name: Cache cargo registry and build output
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6
         with:
           path: |
             ~/.cargo/registry
@@ -240,7 +240,7 @@ jobs:
     name: Python Integration Suites
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
 
       # See the note on the identical step in `test` — this job also builds the
       # node and additionally needs room for the Python environment.
@@ -289,7 +289,7 @@ jobs:
           echo "LIBCLANG_PATH=$(${LLVM_CONFIG_BIN} --libdir)" >> "$GITHUB_ENV"
 
       - name: Cache cargo registry and build output
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6
         with:
           path: |
             ~/.cargo/registry
@@ -326,7 +326,7 @@ jobs:
           exit 1
 
       - name: Install Python 3.12
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7
         with:
           python-version: "3.12"
           cache: pip
@@ -406,7 +406,7 @@ jobs:
     name: Coverage Gate
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
 
       # See the note on the identical step in `test`. tarpaulin re-instruments
       # every crate and needs more room than a plain test run.
@@ -455,7 +455,7 @@ jobs:
           echo "LIBCLANG_PATH=$(${LLVM_CONFIG_BIN} --libdir)" >> "$GITHUB_ENV"
 
       - name: Cache cargo registry and build output
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6
         with:
           path: |
             ~/.cargo/registry
@@ -471,7 +471,7 @@ jobs:
         run: cargo tarpaulin
 
       - name: Upload coverage report
-        uses: codecov/codecov-action@v7
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32  # v7
         with:
           files: target/coverage/lcov.info
           fail_ci_if_error: false
@@ -484,7 +484,7 @@ jobs:
     # `bench_*` tests are not sufficient — they use permissive pallet mocks
     # (e.g. a minimum balance of 1) and pass where the dev-chain run fails.
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
           # `check_weights_freshness.sh` compares each weights.rs DATE against
           # the last commit touching its pallet's lib.rs/benchmarking.rs. Under
@@ -549,7 +549,7 @@ jobs:
           echo "LIBCLANG_PATH=$(${LLVM_CONFIG_BIN} --libdir)" >> "$GITHUB_ENV"
 
       - name: Cache cargo registry and build output
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6
         with:
           path: |
             ~/.cargo/registry

@@ -23,6 +23,7 @@ frame-benchmarking = { workspace = true, optional = true }
 [dev-dependencies]
 sp-io = { workspace = true }
 pallet-balances = { workspace = true }
+proptest = { workspace = true }
 
 [features]
 default = ["std"]

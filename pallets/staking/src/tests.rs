@@ -329,6 +329,9 @@ fn claim_pouw_reward_works() {
 
         let balance_before = Balances::free_balance(ALICE);
 
+        // Advance past the FL task deadline (1 + 200 = 201) before closing epoch.
+        System::set_block_number(202);
+
         // Distribute rewards (root call)
         assert_ok!(BelizeStaking::distribute_rewards(RuntimeOrigin::root()));
 
@@ -800,6 +803,9 @@ fn accepted_deltas_earn_rewards() {
 
         let alice_before = Balances::free_balance(ALICE);
         let bob_before = Balances::free_balance(BOB);
+
+        // Advance past the FL task deadline (1 + 500 = 501) before closing epoch.
+        System::set_block_number(502);
 
         // Distribute rewards
         assert_ok!(BelizeStaking::distribute_rewards(RuntimeOrigin::root()));
@@ -2078,15 +2084,16 @@ fn claim_pouw_with_agritech_bonus_higher_than_general() {
 }
 
 // ============================================================================
-// Epoch churn — reported externally 2026-10-23
+// Epoch churn — reported externally 2026-10-23, fixed in 3151665
 //
-// `distribute_rewards` is permissionless (CONS-020) and takes no epoch gate; it
-// advances the epoch itself. It also clears `ModelSubmissions`, which is the
-// per-epoch "already submitted" guard that `submit_model_delta` checks. So the
-// call that is supposed to CLOSE an epoch is what re-opens the submission slot:
-// submit -> distribute -> submit again in the same block is accepted.
+// `distribute_rewards` is permissionless (CONS-020) and used to have no epoch
+// gate; it advances the epoch itself. It also clears `ModelSubmissions`, which
+// is the per-epoch "already submitted" guard that `submit_model_delta` checks.
+// So the call that was supposed to CLOSE an epoch re-opened the submission
+// slot: submit -> distribute -> submit again in the same block was accepted.
 //
-// These tests assert the safe behaviour, so they fail on the code as reported.
+// The `EpochDuration` gate against `LastRewardDistribution` closes that loop.
+// These tests guard the safe behaviour against regression.
 // ============================================================================
 
 /// One round of submit + distribute, from a non-privileged account.
@@ -2124,9 +2131,16 @@ fn distribute_rewards_cannot_be_churned_without_an_epoch_passing() {
 
         // 128 bytes clears MIN_QUALITY_TO_ACCEPT (64 bytes scores 30 and is refused).
         let delta: Vec<u8> = (0u8..128).collect();
-        let start_block = System::block_number();
 
         assert_ok!(fl_round(ALICE, 42, &delta));
+        // The epoch cannot be closed while the FL task still accepts submissions.
+        assert_noop!(
+            BelizeStaking::distribute_rewards(RuntimeOrigin::signed(BOB)),
+            Error::<Test>::ActiveFLTaskNotExpired
+        );
+
+        // Past the task deadline (1 + 200 = 201) the first distribution pays.
+        System::set_block_number(202);
         let before = Balances::free_balance(ALICE);
         assert_ok!(BelizeStaking::distribute_rewards(RuntimeOrigin::signed(
             BOB
@@ -2134,17 +2148,24 @@ fn distribute_rewards_cannot_be_churned_without_an_epoch_passing() {
         let after_first = Balances::free_balance(ALICE);
         assert!(after_first > before, "the first round must pay");
 
-        // Same block. Re-submission is allowed — `distribute_rewards` clears
-        // `ModelSubmissions`, and that is fine on its own. What must NOT be
-        // allowed is a second distribution: no time has passed, so the epoch
-        // has not elapsed and there is nothing new to pay for.
-        assert_ok!(fl_round(ALICE, 42, &delta));
+        // Same block. A fresh task lets ALICE resubmit — the previous task's
+        // deadline has passed. What must NOT be allowed is a second
+        // distribution: no time has passed, so the epoch has not elapsed.
+        assert_ok!(BelizeStaking::assign_fl_task(
+            RuntimeOrigin::root(),
+            43,
+            [2u8; 32],
+            100,
+            Perbill::from_percent(100),
+            1_000u64,
+        ));
+        assert_ok!(fl_round(ALICE, 43, &delta));
         assert_noop!(
             BelizeStaking::distribute_rewards(RuntimeOrigin::signed(BOB)),
             Error::<Test>::EpochNotElapsed
         );
 
-        assert_eq!(System::block_number(), start_block);
+        assert_eq!(System::block_number(), 202);
         assert_eq!(
             Balances::free_balance(ALICE),
             after_first,
@@ -2168,29 +2189,48 @@ fn distribute_rewards_pays_again_once_the_epoch_has_elapsed() {
             [1u8; 32],
             100,
             Perbill::from_percent(100),
-            10_000u64, // long deadline: outlives the epoch gate
+            200u64, // deadline = 1 + 200 = 201
         ));
 
         let delta: Vec<u8> = (0u8..128).collect();
         let epoch = EpochDuration::get();
 
         assert_ok!(fl_round(ALICE, 42, &delta));
+        System::set_block_number(202);
         assert_ok!(BelizeStaking::distribute_rewards(RuntimeOrigin::signed(
             BOB
         )));
         let after_first = Balances::free_balance(ALICE);
         let first_block = System::block_number();
 
-        // One block short of the epoch: still refused.
+        // Fresh task for the next epoch, expiring at `first_block + epoch`.
+        assert_ok!(BelizeStaking::assign_fl_task(
+            RuntimeOrigin::root(),
+            43,
+            [2u8; 32],
+            100,
+            Perbill::from_percent(100),
+            epoch,
+        ));
+
+        // One block short of the epoch: still refused by the epoch gate.
         System::set_block_number(first_block + epoch - 1);
-        assert_ok!(fl_round(ALICE, 42, &delta));
+        assert_ok!(fl_round(ALICE, 43, &delta));
         assert_noop!(
             BelizeStaking::distribute_rewards(RuntimeOrigin::signed(BOB)),
             Error::<Test>::EpochNotElapsed
         );
 
-        // The epoch has elapsed: distribution succeeds and pays again.
+        // Epoch elapsed, but the task deadline (this same block) is inclusive
+        // for submissions: refused until the next block.
         System::set_block_number(first_block + epoch);
+        assert_noop!(
+            BelizeStaking::distribute_rewards(RuntimeOrigin::signed(BOB)),
+            Error::<Test>::ActiveFLTaskNotExpired
+        );
+
+        // One block later the epoch has elapsed and the task is closed: pay.
+        System::set_block_number(first_block + epoch + 1);
         assert_ok!(BelizeStaking::distribute_rewards(RuntimeOrigin::signed(
             BOB
         )));
@@ -2199,5 +2239,62 @@ fn distribute_rewards_pays_again_once_the_epoch_has_elapsed() {
             "a genuinely elapsed epoch must pay"
         );
         assert_eq!(BelizeStaking::current_epoch(), 2);
+    });
+}
+
+#[test]
+fn assign_fl_task_rejects_invalid_deadline() {
+    new_test_ext().execute_with(|| {
+        assert_noop!(
+            BelizeStaking::assign_fl_task(
+                RuntimeOrigin::root(),
+                1,
+                [0u8; 32],
+                100,
+                Perbill::from_percent(100),
+                0u64,
+            ),
+            Error::<Test>::InvalidTaskDeadline
+        );
+        assert_noop!(
+            BelizeStaking::assign_fl_task(
+                RuntimeOrigin::root(),
+                1,
+                [0u8; 32],
+                100,
+                Perbill::from_percent(100),
+                (MAX_FL_TASK_DEADLINE as u64) + 1,
+            ),
+            Error::<Test>::InvalidTaskDeadline
+        );
+    });
+}
+
+#[test]
+fn distribute_rewards_waits_for_fl_task_deadline() {
+    new_test_ext().execute_with(|| {
+        assert_ok!(BelizeStaking::assign_fl_task(
+            RuntimeOrigin::root(),
+            7,
+            [0u8; 32],
+            100,
+            Perbill::from_percent(100),
+            50u64, // deadline = 1 + 50 = 51
+        ));
+
+        assert_noop!(
+            BelizeStaking::distribute_rewards(RuntimeOrigin::root()),
+            Error::<Test>::ActiveFLTaskNotExpired
+        );
+
+        // Block 51 is still within the submission window (deadline inclusive).
+        System::set_block_number(51);
+        assert_noop!(
+            BelizeStaking::distribute_rewards(RuntimeOrigin::root()),
+            Error::<Test>::ActiveFLTaskNotExpired
+        );
+
+        System::set_block_number(52);
+        assert_ok!(BelizeStaking::distribute_rewards(RuntimeOrigin::root()));
     });
 }

@@ -1,0 +1,11 @@
+[package]
+name = "belizechain-fuzz"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+pallet-belize-governance = { path = "../pallets/governance" }
+pallet-belize-staking = { path = "../pallets/staking" }

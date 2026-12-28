@@ -1076,7 +1076,7 @@ For questions regarding BelizeChain interoperability or bridge integration:
 - **Technical**: BelizeChain Core Developer Team
 - **Validators**: validator-support@belizechain.org
 - **Policy**: Central Bank of Belize (bBZD peg), Ministry of Finance (DALLA reserves)
-- **Security Incidents**: security@belizechain.org
+- **Security Incidents**: GitHub private vulnerability reporting — https://github.com/BelizeChain/belizechain/security/advisories/new
 
 **Audit Status**: ✅ Complete (January 2026)  
 **Clippy Warnings**: 0  

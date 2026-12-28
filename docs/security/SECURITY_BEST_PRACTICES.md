@@ -893,4 +893,4 @@ pub fn emergency_pause(origin: OriginFor<T>) -> DispatchResult {
 ---
 
 *Built with 💎 for the sovereign nation of Belize 🇧🇿*  
-*Security is everyone's responsibility. Report vulnerabilities: security@belizechain.org*
+*Security is everyone's responsibility. Report vulnerabilities via GitHub private vulnerability reporting: https://github.com/BelizeChain/belizechain/security/advisories/new*

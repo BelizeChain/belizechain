@@ -497,7 +497,7 @@ git push origin <release-tag>
 - **Test on Testnet**: Deploy to the operator-published public testnet endpoint
 - **Integrate with Maya Wallet**: Add contract to wallet UI
 - **Submit to Explorer**: Register the contract with the operator-published explorer URL
-- **Apply for Audit**: [security@belizechain.org](mailto:security@belizechain.org)
+- **Apply for Audit**: [GitHub private vulnerability reporting](https://github.com/BelizeChain/belizechain/security/advisories/new)
 - **Mainnet Deployment**: After audit approval
 
 ## Resources

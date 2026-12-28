@@ -38,6 +38,9 @@ mod mock;
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+mod proptests;
+
 const STAKING_ID: LockIdentifier = *b"bzstking";
 
 /// Minimum staking amount for PoUW validators.
@@ -65,6 +68,84 @@ pub const HONESTY_PENALTY_PER_OFFENCE: u8 = 20;
 /// for ranking real ones. 40 rejects anything under ~128 bytes or with heavily
 /// degraded entropy, while admitting every payload a real delta would produce.
 pub const MIN_QUALITY_TO_ACCEPT: u8 = 40;
+
+/// Upper bound on `assign_fl_task`'s `deadline_blocks`.
+///
+/// `distribute_rewards` waits for the active task's deadline before closing an
+/// epoch, so an unbounded deadline would let the task owner stall reward
+/// distribution indefinitely. 100,800 blocks is roughly one week at 6s blocks.
+pub const MAX_FL_TASK_DEADLINE: u32 = 100_800;
+
+/// Score an encrypted model delta on size and Shannon entropy.
+///
+/// Pure integer arithmetic (no floating point), exposed at crate root so
+/// property tests and fuzz targets exercise the exact code the pallet runs.
+/// Returns a value in `0..=100`; empty input scores 0.
+pub fn evaluate_model_quality(encrypted_delta: &[u8]) -> u8 {
+    if encrypted_delta.is_empty() {
+        return 0;
+    }
+
+    // ── Size scoring ────────────────────────────────────────────────
+    let delta_size_score: u32 = match encrypted_delta.len() {
+        0..=31 => 10,    // Suspiciously small
+        32..=127 => 30,  // Minimal update
+        128..=511 => 60, // Moderate update
+        _ => 80,         // Substantial (BoundedVec caps at 1024)
+    };
+
+    // ── Shannon entropy (milli-bits / byte) ─────────────────────────
+    // H = −Σ p_i · log2(p_i)   in integer form:
+    //   H_milli = Σ count_i · (log2(len) − log2(count_i)) * 1000 / len
+    // We approximate log2 via the position of the highest set bit plus
+    // a first-order linear interpolation, all in milli-bits.
+    let mut byte_counts = [0u32; 256];
+    for &b in encrypted_delta.iter() {
+        byte_counts[b as usize] = byte_counts[b as usize].saturating_add(1);
+    }
+    let len = encrypted_delta.len() as u32;
+
+    // Integer log2 approximation returning milli-bits (×1000).
+    // Uses highest-bit position + linear interpolation between powers of 2.
+    let log2_milli = |v: u32| -> u32 {
+        if v <= 1 {
+            return 0;
+        }
+        let msb = 31u32.saturating_sub(v.leading_zeros());
+        let lower = 1u32 << msb;
+        let upper = lower << 1;
+        // Linear interpolation: fraction = (v - lower) / (upper - lower)
+        let frac_milli = (v - lower) as u64 * 1000 / (upper - lower) as u64;
+        msb * 1000 + frac_milli as u32
+    };
+
+    let log2_len = log2_milli(len);
+    let mut entropy_milli: u64 = 0;
+    for &c in byte_counts.iter() {
+        if c == 0 {
+            continue;
+        }
+        // contribution = c * (log2(len) - log2(c)) in milli-bits
+        let diff = log2_len.saturating_sub(log2_milli(c));
+        entropy_milli = entropy_milli.saturating_add(c as u64 * diff as u64);
+    }
+    // Normalise to per-byte milli-bits
+    let entropy_per_byte_milli = (entropy_milli / len as u64) as u32;
+
+    // ── Entropy penalty ─────────────────────────────────────────────
+    // Ideal ML gradient range: 4.0–7.0 bits/byte (4000–7000 milli-bits)
+    let entropy_penalty: u32 = if entropy_per_byte_milli < 1_000 {
+        50 // < 1.0 bits/byte — trivially constructed (repeated bytes)
+    } else if entropy_per_byte_milli < 3_000 {
+        30 // < 3.0 bits/byte — low-entropy padding
+    } else if entropy_per_byte_milli > 7_500 {
+        25 // > 7.5 bits/byte — random garbage, not real gradients
+    } else {
+        0 // 3.0–7.5 bits/byte — plausible ML delta
+    };
+
+    delta_size_score.saturating_sub(entropy_penalty).min(100) as u8
+}
 
 #[frame_support::pallet]
 pub mod pallet {
@@ -602,6 +683,11 @@ pub mod pallet {
         /// `distribute_rewards` called before `EpochDuration` blocks elapsed
         /// since the previous distribution.
         EpochNotElapsed,
+        /// `assign_fl_task` was given a zero or over-long deadline.
+        InvalidTaskDeadline,
+        /// `distribute_rewards` called while the active FL task is still open
+        /// for submissions (block <= task deadline).
+        ActiveFLTaskNotExpired,
     }
 
     /// Reasons for slashing validators
@@ -1053,6 +1139,10 @@ pub mod pallet {
             let current_block = frame_system::Pallet::<T>::block_number();
             let current_u64: u64 = TryInto::<u64>::try_into(current_block).unwrap_or(0);
             let deadline_blocks_u64: u64 = TryInto::<u64>::try_into(deadline_blocks).unwrap_or(0);
+            ensure!(
+                deadline_blocks_u64 > 0 && deadline_blocks_u64 <= MAX_FL_TASK_DEADLINE as u64,
+                Error::<T>::InvalidTaskDeadline
+            );
             let deadline_u64 = current_u64.saturating_add(deadline_blocks_u64);
             // SAFETY: deadline_u64 derived from block numbers which fit in BlockNumberFor<T>
             let deadline: BlockNumberFor<T> = deadline_u64.saturated_into();
@@ -1120,6 +1210,16 @@ pub mod pallet {
                 ensure!(
                     current_block >= last.saturating_add(T::EpochDuration::get()),
                     Error::<T>::EpochNotElapsed
+                );
+            }
+
+            // Do not close an epoch while the active FL task still accepts
+            // submissions. `ModelSubmissions` are cleared below, so a
+            // permissionless early call would deny late validators their reward.
+            if let Some(active_task) = ActiveFLTask::<T>::get() {
+                ensure!(
+                    current_block > BlockNumberFor::<T>::from(active_task.deadline),
+                    Error::<T>::ActiveFLTaskNotExpired
                 );
             }
 
@@ -1677,69 +1777,7 @@ pub mod pallet {
         /// All arithmetic is integer-only (no floating point in consensus code).
         /// Entropy is represented in milli-bits (×1000) to preserve precision.
         fn evaluate_model_quality(encrypted_delta: &[u8]) -> u8 {
-            if encrypted_delta.is_empty() {
-                return 0;
-            }
-
-            // ── Size scoring ────────────────────────────────────────────────
-            let delta_size_score: u32 = match encrypted_delta.len() {
-                0..=31 => 10,    // Suspiciously small
-                32..=127 => 30,  // Minimal update
-                128..=511 => 60, // Moderate update
-                _ => 80,         // Substantial (BoundedVec caps at 1024)
-            };
-
-            // ── Shannon entropy (milli-bits / byte) ─────────────────────────
-            // H = −Σ p_i · log2(p_i)   in integer form:
-            //   H_milli = Σ count_i · (log2(len) − log2(count_i)) * 1000 / len
-            // We approximate log2 via the position of the highest set bit plus
-            // a first-order linear interpolation, all in milli-bits.
-            let mut byte_counts = [0u32; 256];
-            for &b in encrypted_delta.iter() {
-                byte_counts[b as usize] = byte_counts[b as usize].saturating_add(1);
-            }
-            let len = encrypted_delta.len() as u32;
-
-            // Integer log2 approximation returning milli-bits (×1000).
-            // Uses highest-bit position + linear interpolation between powers of 2.
-            let log2_milli = |v: u32| -> u32 {
-                if v <= 1 {
-                    return 0;
-                }
-                let msb = 31u32.saturating_sub(v.leading_zeros());
-                let lower = 1u32 << msb;
-                let upper = lower << 1;
-                // Linear interpolation: fraction = (v - lower) / (upper - lower)
-                let frac_milli = (v - lower) as u64 * 1000 / (upper - lower) as u64;
-                msb * 1000 + frac_milli as u32
-            };
-
-            let log2_len = log2_milli(len);
-            let mut entropy_milli: u64 = 0;
-            for &c in byte_counts.iter() {
-                if c == 0 {
-                    continue;
-                }
-                // contribution = c * (log2(len) - log2(c)) in milli-bits
-                let diff = log2_len.saturating_sub(log2_milli(c));
-                entropy_milli = entropy_milli.saturating_add(c as u64 * diff as u64);
-            }
-            // Normalise to per-byte milli-bits
-            let entropy_per_byte_milli = (entropy_milli / len as u64) as u32;
-
-            // ── Entropy penalty ─────────────────────────────────────────────
-            // Ideal ML gradient range: 4.0–7.0 bits/byte (4000–7000 milli-bits)
-            let entropy_penalty: u32 = if entropy_per_byte_milli < 1_000 {
-                50 // < 1.0 bits/byte — trivially constructed (repeated bytes)
-            } else if entropy_per_byte_milli < 3_000 {
-                30 // < 3.0 bits/byte — low-entropy padding
-            } else if entropy_per_byte_milli > 7_500 {
-                25 // > 7.5 bits/byte — random garbage, not real gradients
-            } else {
-                0 // 3.0–7.5 bits/byte — plausible ML delta
-            };
-
-            delta_size_score.saturating_sub(entropy_penalty).min(100) as u8
+            crate::evaluate_model_quality(encrypted_delta)
         }
 
         /// Calculate timeliness score based on submission time

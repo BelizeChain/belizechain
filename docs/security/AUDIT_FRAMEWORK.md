@@ -1424,7 +1424,7 @@ This framework defines the comprehensive security audit requirements for BelizeC
 
 **BelizeChain Core Team:**
 - **Security Lead:** [Name TBD]
-  - Email: security@belizechain.org
+  - Reporting: https://github.com/BelizeChain/belizechain/security/advisories/new
   - Signal: [Number TBD]
   - PGP: [Key TBD]
 

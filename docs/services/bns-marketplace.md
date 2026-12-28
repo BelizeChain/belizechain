@@ -615,5 +615,5 @@ async function filterActive(listings) {
 
 - **Marketplace**: https://bns.belizechain.org/marketplace — planned, not yet published
 - **Discord**: #marketplace-support
-- **Report Fraud**: security@belizechain.org
+- **Report Fraud**: GitHub private vulnerability reporting — https://github.com/BelizeChain/belizechain/security/advisories/new
 - **FAQs**: https://belizechain.org/docs/belizechain/bns

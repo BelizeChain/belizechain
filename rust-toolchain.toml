@@ -4,6 +4,11 @@
 # (rust-toolchain.toml overrides the workflow's toolchain input) and break lint
 # with new deny-by-default clippy lints on every Rust release.
 channel = "1.90.0"
-components = ["rustfmt", "clippy", "rust-src", "rust-analyzer"]
+# Do NOT add "rust-analyzer" to components. Listing it makes the VS Code
+# rust-analyzer extension run `rustup which rust-analyzer` and launch the
+# 1.90.0 toolchain's older server, whose config schema predates the
+# extension's (rejects inlayHints.implicitDrops.enable). Without it the
+# extension uses its bundled, version-matched server.
+components = ["rustfmt", "clippy", "rust-src"]
 targets = ["wasm32-unknown-unknown", "wasm32v1-none"]
 profile = "minimal"

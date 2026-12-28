@@ -159,7 +159,7 @@ This Incident Response Plan (IRP) defines BelizeChain's procedures for detecting
 
 2. **Bug Bounty Reports:**
    - HackerOne/Immunefi submissions (immediate notification)
-   - Security email (security@belizechain.org, monitored 24/7)
+   - GitHub private vulnerability reporting (https://github.com/BelizeChain/belizechain/security/advisories/new)
    - Community reports (Discord, Twitter, public forums)
 
 3. **User Reports:**
@@ -599,7 +599,7 @@ If your account was affected, you've received a direct email. Compensation will 
 ## Transparency Commitment
 We believe in full transparency. This incident report will remain public indefinitely.
 
-Questions? Email security@belizechain.org
+Questions? Open a private report at https://github.com/BelizeChain/belizechain/security/advisories/new
 
 - BelizeChain Team
 ```
@@ -1190,7 +1190,7 @@ BelizeChain
 5. **Communication Access:**
    - Slack workspace (admin)
    - PagerDuty (on-call schedule management)
-   - Email (security@belizechain.org, shared inbox)
+   - GitHub private vulnerability reporting (https://github.com/BelizeChain/belizechain/security/advisories/new)
    - Phone tree (all validator operators, CTO, CEO)
 
 6. **Documentation Access:**

@@ -26,6 +26,7 @@ pallet-belize-community = { path = "../community", default-features = false }
 
 [dev-dependencies]
 pallet-balances = { workspace = true }
+proptest = { workspace = true }
 
 [features]
 default = ["std"]

@@ -277,6 +277,26 @@ pub fn conviction_multiplier(conviction: u8) -> Option<u32> {
     CONVICTION_MULTIPLIERS.get(conviction as usize).copied()
 }
 
+/// Integer square-root (floor) using Newton's method.
+///
+/// Deterministic, no floating-point. Returns `floor(sqrt(n))`.
+/// Exposed as a free function so property tests and fuzz targets can exercise
+/// the exact arithmetic used by quadratic voting.
+///
+/// Invariant: `isqrt_u128(n)^2 <= n < (isqrt_u128(n)+1)^2`
+pub fn isqrt_u128(n: u128) -> u128 {
+    if n == 0 {
+        return 0;
+    }
+    let mut x = n;
+    let mut y = x.div_ceil(2);
+    while y < x {
+        x = y;
+        y = (x + n / x) / 2;
+    }
+    x
+}
+
 /// Participation tiers determine what governance actions an account can perform.
 ///
 /// Tiers are automatically assigned based on KYC/AML verification level from
@@ -1100,9 +1120,10 @@ pub mod pallet {
         #[pallet::constant]
         type TreasurySpendPeriod: Get<BlockNumberFor<Self>>;
 
-        /// Minimum quorum percentage for referendums (P0-17 FIX).
-        /// Prevents referendum creators from setting a trivially low quorum
-        /// (e.g. 1%) that bypasses meaningful community participation.
+        /// Minimum quorum percentage for referendums and proposal finalization
+        /// (P0-17 FIX). Prevents referendum creators from setting a trivially
+        /// low quorum (e.g. 1%) and is also the participation floor a proposal
+        /// must reach before it can be approved.
         /// Value is in range 1-100.  Recommended: 10.
         #[pallet::constant]
         type MinQuorumPercentage: Get<u8>;
@@ -3491,6 +3512,14 @@ pub mod pallet {
         /// Silently treating these as the same would let the second seat redirect
         /// the authority to an account the first seat never agreed to.
         MonetaryAuthorityMismatch,
+
+        // ===== FINALIZATION QUORUM / REVEAL WINDOW =====
+        /// Unrevealed commit-reveal commitments still exist; wait for the reveal
+        /// window (`voting_end + VotingPeriod`) before finalizing.
+        RevealWindowNotElapsed,
+        /// Proposal has already been finalized (or is otherwise outside the
+        /// Pending/Voting state) and cannot be finalized again.
+        ProposalAlreadyFinalized,
     }
 
     #[pallet::call]
@@ -3964,6 +3993,18 @@ pub mod pallet {
             let _who = ensure_signed(origin)?;
 
             let mut proposal = Self::proposals(proposal_id).ok_or(Error::<T>::ProposalNotFound)?;
+
+            // Only a Pending/Voting proposal may be finalized. Without this, a
+            // second call would re-tally an Approved/Rejected/Executed proposal
+            // and reset its status and enactment schedule.
+            ensure!(
+                matches!(
+                    proposal.status,
+                    ProposalStatus::Pending | ProposalStatus::Voting
+                ),
+                Error::<T>::ProposalAlreadyFinalized
+            );
+
             let current_block = frame_system::Pallet::<T>::block_number();
 
             // Ensure voting period has ended
@@ -3971,6 +4012,20 @@ pub mod pallet {
                 current_block > proposal.voting_end,
                 Error::<T>::VotingPeriodEnded
             );
+
+            // G-1: Do not finalize while unrevealed commitments exist. `reveal_vote`
+            // remains callable for one `VotingPeriod` after `voting_end`, so
+            // finalizing earlier would close the proposal and discard those votes.
+            let has_pending_commitments = VoteCommitments::<T>::iter_prefix(proposal_id)
+                .next()
+                .is_some();
+            if has_pending_commitments {
+                let reveal_deadline = proposal.voting_end.saturating_add(T::VotingPeriod::get());
+                ensure!(
+                    current_block > reveal_deadline,
+                    Error::<T>::RevealWindowNotElapsed
+                );
+            }
 
             // Calculate result based on threshold
             let required_percentage = match proposal.threshold {
@@ -3991,8 +4046,18 @@ pub mod pallet {
                 .checked_div(total_decisive_votes.max(1))
                 .unwrap_or(0);
 
+            // Participation quorum: voting weight (abstentions included) as a
+            // percentage of eligible voters, capped at 100. Recorded in the tally
+            // so `VoteTally::participation` reflects the final figure.
+            let eligible_voters = T::ComplianceProvider::eligible_voter_count().max(1) as u64;
+            let participation_percentage =
+                ((proposal.vote_tally.total_weight as u64).saturating_mul(100) / eligible_voters)
+                    .min(100) as u8;
+            proposal.vote_tally.participation = participation_percentage;
+            let quorum_met = participation_percentage >= T::MinQuorumPercentage::get();
+
             // Determine outcome
-            let approved = approval_percentage >= required_percentage;
+            let approved = quorum_met && approval_percentage >= required_percentage;
 
             if approved {
                 proposal.status = ProposalStatus::Approved;
@@ -5905,6 +5970,16 @@ pub mod pallet {
         pub fn claim_participation_reward(origin: OriginFor<T>, reward_type: u8) -> DispatchResult {
             let claimer = ensure_signed(origin)?;
 
+            // Same compliance and behavior-flag gates as `cast_vote`.
+            ensure!(
+                T::ComplianceProvider::can_participate_in_governance(&claimer),
+                Error::<T>::InsufficientCompliance
+            );
+            ensure!(
+                !T::BehaviorFlags::has_active_flag(&claimer),
+                Error::<T>::BehaviorCooldownActive
+            );
+
             // Determine reward amount based on type
             // 0 = Vote (10 DALLA)
             // 1 = Proposal (100 DALLA)
@@ -6597,12 +6672,27 @@ pub mod pallet {
             let mut proposal =
                 Proposals::<T>::get(proposal_id).ok_or(Error::<T>::ProposalNotFound)?;
 
+            // Never override a proposal that has already executed.
+            ensure!(proposal.executed_at.is_none(), Error::<T>::AlreadyExecuted);
+            ensure!(
+                !ExecutedProposals::<T>::contains_key(proposal_id),
+                Error::<T>::AlreadyExecuted
+            );
+
             let current_block = frame_system::Pallet::<T>::block_number();
 
             // Update proposal state based on override decision
             if execute {
+                // Force execution must actually run the proposal's action.
+                // Marking it Executed without doing so silently discards
+                // treasury spends, parameter changes, runtime-upgrade staging
+                // and emergency actions.
+                let action = proposal.action.clone().ok_or(Error::<T>::NoActionDefined)?;
+                Self::execute_action(&action, proposal_id)?;
+
                 proposal.executed_at = Some(current_block);
                 proposal.status = ProposalStatus::Executed;
+                ExecutedProposals::<T>::insert(proposal_id, current_block);
             } else {
                 proposal.status = ProposalStatus::Rejected;
             }
@@ -6694,6 +6784,17 @@ pub mod pallet {
         ) -> DispatchResult {
             let who = ensure_signed(origin)?;
 
+            // Same compliance and behavior-flag gates as `cast_vote`; otherwise
+            // a restricted or flagged account could vote via commit-reveal.
+            ensure!(
+                T::ComplianceProvider::can_participate_in_governance(&who),
+                Error::<T>::InsufficientCompliance
+            );
+            ensure!(
+                !T::BehaviorFlags::has_active_flag(&who),
+                Error::<T>::BehaviorCooldownActive
+            );
+
             let proposal = Self::proposals(proposal_id).ok_or(Error::<T>::ProposalNotFound)?;
             let current_block = frame_system::Pallet::<T>::block_number();
 
@@ -6758,6 +6859,17 @@ pub mod pallet {
             conviction: u8,
         ) -> DispatchResult {
             let who = ensure_signed(origin)?;
+
+            // Same compliance and behavior-flag gates as `cast_vote`; otherwise
+            // a restricted or flagged account could reveal a committed vote.
+            ensure!(
+                T::ComplianceProvider::can_participate_in_governance(&who),
+                Error::<T>::InsufficientCompliance
+            );
+            ensure!(
+                !T::BehaviorFlags::has_active_flag(&who),
+                Error::<T>::BehaviorCooldownActive
+            );
 
             // Load stored commitment — error if none exists
             let stored_commitment = VoteCommitments::<T>::get(proposal_id, &who)
@@ -6838,6 +6950,10 @@ pub mod pallet {
                 .saturating_add(pouw_contribution)
                 .saturating_add(stake_weight);
 
+            // P1-14 FIX: Include delegated voting power, matching `cast_vote`.
+            let delegation_bonus = Self::calculate_voting_power(&who).saturating_sub(1);
+            let base_weight = base_weight.saturating_add(delegation_bonus);
+
             let conviction_weight = base_weight.saturating_mul(conviction_multiplier);
 
             let multiplier = EffectiveVotingMultiplier::<T>::get(&who);
@@ -6847,6 +6963,14 @@ pub mod pallet {
                 multiplier as u32
             };
             let final_weight = conviction_weight.saturating_mul(effective_mult) / 100;
+
+            // Track participation for the quarterly audit, matching `cast_vote`.
+            AccountVoteParticipation::<T>::mutate(&who, |(eligible, voted)| {
+                if *eligible == 0 && *voted == 0 {
+                    *eligible = 1;
+                }
+                *voted = voted.saturating_add(1);
+            });
 
             // Record vote in Votes storage
             let vote = Vote {
@@ -7436,16 +7560,7 @@ pub mod pallet {
         ///
         /// Invariant: `isqrt(n)^2 <= n < (isqrt(n)+1)^2`
         pub fn isqrt(n: u128) -> u128 {
-            if n == 0 {
-                return 0;
-            }
-            let mut x = n;
-            let mut y = x.div_ceil(2);
-            while y < x {
-                x = y;
-                y = (x + n / x) / 2;
-            }
-            x
+            isqrt_u128(n)
         }
 
         // ── Conviction locks ─────────────────────────────────────────────────
@@ -8316,9 +8431,9 @@ impl WeightInfo for () {
             .saturating_add(fallback_db().writes(1))
     }
     fn emergency_override_proposal() -> Weight {
-        Weight::from_parts(30_000_000, 1024)
-            .saturating_add(fallback_db().reads(2))
-            .saturating_add(fallback_db().writes(1))
+        Weight::from_parts(60_000_000, 4096)
+            .saturating_add(fallback_db().reads(7))
+            .saturating_add(fallback_db().writes(5))
     }
     fn commit_vote() -> Weight {
         Weight::from_parts(10_000_000, 1024)
@@ -8370,3 +8485,6 @@ mod mock;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod proptests;
