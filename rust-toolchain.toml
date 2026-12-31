@@ -7,7 +7,8 @@ channel = "1.90.0"
 # Do NOT add "rust-analyzer" to components. Listing it makes the VS Code
 # rust-analyzer extension run `rustup which rust-analyzer` and launch the
 # 1.90.0 toolchain's older server, whose config schema predates the
-# extension's (rejects inlayHints.implicitDrops.enable). Without it the
+# extension's (rejects inlayHints.implicitDrops.enable with
+# `invalid type: string "never", expected a boolean`). Without it the
 # extension uses its bundled, version-matched server.
 components = ["rustfmt", "clippy", "rust-src"]
 targets = ["wasm32-unknown-unknown", "wasm32v1-none"]
