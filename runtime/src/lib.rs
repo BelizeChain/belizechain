@@ -982,7 +982,22 @@ pub const VERSION: RuntimeVersion = RuntimeVersion {
     //   `transaction_version` moves because the extrinsic set grew (new pallet and
     //   a new identity call). Every new call index was appended after the
     //   previous maximum, so no existing index changes meaning.
-    spec_version: 129,
+    //
+    //   130: re-measured weights, and the governance/consensus/staking hardening.
+    //
+    //   Carries the weights regenerated on AC power on 2026-12-05 for economy,
+    //   governance, identity, landledger, mesh and oracle, plus the consensus
+    //   and staking read-count corrections. The spec 129 blob still charges the
+    //   2026-11-07 numbers, which under-charged the presence and residency
+    //   gates.
+    //
+    //   Also ships the 2026-12-27 pallet hardening: governance, consensus and
+    //   staking audit fixes with property tests, and a conservative emergency
+    //   override weight with fallback.
+    //
+    //   No storage layout change, no new pallet, no call-index change, and
+    //   `transaction_version` stays at 6: every change is logic or weights.
+    spec_version: 130,
     impl_version: 1,
     apis: RUNTIME_API_VERSIONS,
     // Adding call indices to a live pallet is additive, but the version
