@@ -35,26 +35,27 @@ value inline, so the next agent can see what moved.
 
 ## 2. Live state
 
-### 2.1 Chain — verified 2026-11-18 17:25 UTC
+### 2.1 Chain — verified 2026-12-31 23:43 UTC
 
 | | |
 |---|---|
 | Chain name | **Jade** (Chain D) |
 | Genesis | `0xb2664568b41503c0661d576c08198ef3152b04ea76fee2c8a59216e88830b5ef` |
-| Runtime | **spec_version 129 live** · transaction 6. Deployed 2026-12-03; repo and chain agree |
-| Repo vs chain | ✅ repo 129 = chain 129 (2026-12-03). `transaction_version` moved 5 → 6 with 129, so clients must re-read metadata. Blob `4e65aa3a…81b5`, 1,622,191 bytes. |
-| Head (2026-11-18 17:20) | **#616,401**, advancing |
-| Epoch | **duration 300 slots** — unchanged across the 117 → 121 → 122 → 123 → 124 → 126 → 127 → 128 → 129 upgrades |
+| Runtime | **spec_version 130 live** · transaction 6. Deployed 2026-12-31; repo and chain agree |
+| Repo vs chain | ✅ repo 130 = chain 130 (2026-12-31). `transaction_version` unchanged at 6 (it moved 5 → 6 with 129). Blob `94098bfd…58c0`, 1,625,636 bytes. Record: [`SPEC130_WEIGHTS_HARDENING_UPGRADE.md`](operations/SPEC130_WEIGHTS_HARDENING_UPGRADE.md) |
+| Head (2026-12-31 23:43) | **#1,235,974**, advancing |
+| Epoch | **duration 300 slots** — unchanged across the 117 → 121 → 122 → 123 → 124 → 126 → 127 → 128 → 129 → 130 upgrades |
 | Peers | 0 (`shouldHavePeers: false` — single node, expected) |
-| Repo agreement | repo 128 was chain 128 until 2026-12-03. Spec 129 (below) moves `transaction_version` 5 → 6, so clients must re-read metadata after that upgrade |
+| Repo agreement | repo 130 = chain 130 since 2026-12-31. Spec 129 moved `transaction_version` 5 → 6, so clients must re-read metadata after that upgrade |
 
-**Source is ahead of chain on weights (2026-12-05).** Six pallets carry re-measured weights
-committed in `96365c2` (economy, governance, identity, landledger, mesh, oracle) that are
-**not on chain**: the live spec 129 blob still enforces the 2026-11-07 numbers, which
-under-charge the presence and residency gates by up to +55%. `spec_version` was deliberately
-not bumped by that commit, so the next runtime upgrade must move 129 → 130 and carry these
-weights. Until it does, do not cite the committed `DATE: 2026-12-05` numbers as what the
-chain is charging.
+**✅ RESOLVED 2026-12-31 — the re-measured weights are live as spec 130.** Six pallets
+carried re-measured weights committed in `96365c2` (economy, governance, identity,
+landledger, mesh, oracle) that were **not on chain** under spec 129: the live spec 129 blob
+enforced the 2026-11-07 numbers, which under-charged the presence and residency gates by up
+to +55%. Spec 130 (deployed 2026-12-31, `94098bfd…58c0`) carries them, plus the
+consensus/staking read-count corrections (`af02cd4`) and the 2026-12-27
+governance/consensus/staking audit hardening. Do not cite the `DATE: 2026-12-05` numbers
+as charged before 2026-12-31.
 
 **Host outage 2026-11-09 18:06 → 20:47 UTC — the chain was never down.** The Intel
 I226-V NIC fell off the PCIe bus, isolating the host from the network for 2h 41m.
@@ -1454,6 +1455,8 @@ Security tab, or `gh auth refresh -s security_events`.
 - Upgrades are applied as a hot `sudo.sudo(System::set_code)` — **never** a regenerated
   spec (`testnet-spec.json` is gitignored and pins genesis). Rollback blob hashes live in
   `docs/operations/CEIBA_OPERATIONS_RUNBOOK.md`.
+- **Spec 130 deployed 2026-12-31** (weights + hardening, tx stays 6; rollback blob = spec 129
+  `4e65aa3a…81b5`). Record: [`SPEC130_WEIGHTS_HARDENING_UPGRADE.md`](operations/SPEC130_WEIGHTS_HARDENING_UPGRADE.md).
 - **Current node image: `belizechain/ceiba-node:ac61adc-spec126-20261111`** — verified at
   parity with the client surface on 2026-11-17 (`check-node-image-parity.sh --remote
   ceiba`: contains `node/9baeede`, embedded `runtime/7bf4a70` @ spec 126). The host pin and
