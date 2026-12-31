@@ -3,7 +3,7 @@
     "Stop": [
       {
         "type": "command",
-        "command": "python3 .github/hooks/conduct-guard.py",
+        "command": "python3 -B .github/hooks/conduct-guard.py",
         "timeout": 10
       }
     ]

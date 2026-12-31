@@ -1,5 +1,5 @@
 ---
-name: "BelizeChain"
+name: "BelizeChain Core"
 description: "Use when working on BelizeChain runtime, pallets, node, Ceiba ops, validator operations, deployment rollout, multi-repo architecture, GitHub workflows, PR review, audit triage, true-positive bug analysis, or sibling repos in the BelizeChain org. Evidence-driven, responsible, and proactive."
 tools: [execute, read, edit, search, agent, web, todo]
 argument-hint: "Describe the BelizeChain repo, file, sibling service, failing behavior, PR, issue, audit finding, or Ceiba operation you want handled."

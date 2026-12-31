@@ -1,5 +1,5 @@
 ---
-name: "BelizeChain Ops"
+name: "BelizeChain Core Ops"
 description: "Use when diagnosing Ceiba operations, Docker Compose state, systemd services, SSH access, RPC health, sibling service rollout, rollback planning, or host-level BelizeChain deployment risk."
 tools: [read, search, execute, web, todo]
 user-invocable: false

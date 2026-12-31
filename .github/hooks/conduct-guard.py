@@ -8,14 +8,10 @@ promised action has to actually run instead of the turn ending in silence.
 Why this exists: instructions alone failed three times in one session on
 2026-12-12. Guidance is non-deterministic; this hook is deterministic.
 
-Contract, measured against the installed VS Code copilot extension
-(`executeStopHook` -> `executeHook("Stop", ...)`):
-
-  input   {hook_event_name, session_id, transcript_path, stop_hook_active, ...}
-  output  {"hookSpecificOutput": {"hookEventName": "Stop",
-                                  "decision": "block", "reason": "..."}}
-          ^ the decision MUST live under hookSpecificOutput. A top-level
-            "decision" is ignored and the turn ends normally.
+Supports both Local `Stop` and native Copilot `agentStop` events. Local
+receives snake_case input and nested `hookSpecificOutput` decisions. Copilot
+receives camelCase input and top-level decisions. See README.md for the
+complete contracts and runtime verification requirements.
 
 Always exits 0. A non-zero exit is collected as a blocking reason and would
 loop the turn, so nothing in here is allowed to raise.
@@ -40,7 +36,7 @@ ANNOUNCE_PREFIX = re.compile(
     r"|first,?\s+i'?ll\b"
     r"|going to\b"
     r"|about to\b"
-    r"|still running\b"
+    r"|(?:i'?m\s+)?still running\b"
     r"|meanwhile\b"
     r"|one moment\b"
     r"|hold on\b"
@@ -173,7 +169,12 @@ def main() -> int:
         payload = {}
 
     event = payload.get("hook_event_name") or payload.get("hookEventName")
-    if event not in (None, "Stop"):
+    is_native_stop = event == "agentStop" or (
+        "hook_event_name" not in payload
+        and "hookEventName" not in payload
+        and "transcriptPath" in payload
+    )
+    if event not in (None, "Stop", "agentStop"):
         _emit({})
         return 0
 
@@ -200,15 +201,11 @@ def main() -> int:
         return 0
 
     _log({**origin, "decision": "block", "evidence": evidence, "transcript": transcript})
-    _emit(
-        {
-            "hookSpecificOutput": {
-                "hookEventName": "Stop",
-                "decision": "block",
-                "reason": f"{BLOCK_REASON} Detected: {evidence}",
-            }
-        }
-    )
+    decision = {"decision": "block", "reason": f"{BLOCK_REASON} Detected: {evidence}"}
+    if is_native_stop:
+        _emit(decision)
+    else:
+        _emit({"hookSpecificOutput": {"hookEventName": "Stop", **decision}})
     return 0
 
 

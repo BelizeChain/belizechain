@@ -6,15 +6,9 @@ without-a-tool-call defect recurred three times in one hour *after* the rule had
 been written into 18 instruction files. Instructions are guidance; this is a
 deterministic injection plus the Stop-hook enforcement in conduct-guard.py.
 
-Contract, measured against the installed VS Code copilot extension
-(`executeSessionStartHook`):
-
-  input   {hook_event_name: "SessionStart", ...}
-  output  {"hookSpecificOutput": {"hookEventName": "SessionStart",
-                                  "additionalContext": "..."}}
-
-The extension reads ONLY `hookSpecificOutput.additionalContext`. Anything else
-is ignored without error. `ignoreErrors: true`, so a failure here is harmless.
+Supports Local `SessionStart` and native Copilot `sessionStart`. The former
+uses nested `hookSpecificOutput.additionalContext`; the latter uses top-level
+`additionalContext`. See README.md for the complete contracts.
 
 Keep the text short: it is re-injected into every new conversation and competes
 for context with the task. It points at the canonical rules rather than
@@ -49,21 +43,28 @@ CONDUCT_CONTEXT = "\n".join(
 
 
 def main() -> int:
-    # The payload is not needed; SessionStart carries no per-turn state.
+    # Select the documented Copilot response shape by event name while
+    # preserving the legacy Local response for existing PascalCase hooks.
+    raw = sys.stdin.read()
     try:
-        sys.stdin.read()
-    except OSError:
-        pass
+        payload = json.loads(raw) if raw.strip() else {}
+    except json.JSONDecodeError:
+        payload = {}
 
-    json.dump(
-        {
+    event = payload.get("hook_event_name") or payload.get("hookEventName")
+    is_native_session = event == "sessionStart" or (
+        "session_id" not in payload and "sessionId" in payload
+    )
+    if is_native_session:
+        response = {"additionalContext": CONDUCT_CONTEXT}
+    else:
+        response = {
             "hookSpecificOutput": {
                 "hookEventName": "SessionStart",
                 "additionalContext": CONDUCT_CONTEXT,
             }
-        },
-        sys.stdout,
-    )
+        }
+    json.dump(response, sys.stdout)
     return 0
 
 

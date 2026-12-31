@@ -1,9 +1,11 @@
 # Agent hooks — enforced behaviour
 
-Three hooks live here. Two of them exist because **instruction files failed**: on
-2026-12-12 the same defect (a message announcing work with no tool call) recurred
+Three mechanisms live here, each with Local and Copilot entrypoints. Two exist
+because **instruction files failed**: on 2026-12-12 the same defect (a message
+announcing work with no tool call) recurred
 three times in one hour *after* the rule had been written into 18 instruction files.
-Instructions are guidance; hooks are deterministic.
+Instructions are guidance; the hook scripts apply deterministic checks when invoked
+with the required event data.
 
 | File | Event | Purpose |
 |---|---|---|
@@ -11,43 +13,69 @@ Instructions are guidance; hooks are deterministic.
 | `conduct-guard.json` / `.py` | `Stop` | Refuse to end a turn whose last assistant message promises action but called no tool. |
 | `conduct-rules.json` / `.py` | `SessionStart` | Inject the six conduct rules into every new conversation. |
 
-Duplicate these into **no other repo**. One hook file is expanded once per workspace
-folder, so a copy in all 8 repos means 8 Python processes per event (measured: one
-config produced `Executing 8 hook(s)`). The machine-wide copy lives at
-`~/.copilot/hooks/agent-conduct.json` and covers single-repo windows.
+**Copilot has one active registration per mechanism:** the user-level
+`~/.copilot/hooks/agent-conduct.json` points to the canonical scripts here for
+`sessionStart`, `agentStop`, and `preToolUse`. There are no repository `copilot-*.json`
+files: Copilot combines matching sources, so duplicate registrations would run the same
+mechanism repeatedly.
 
-## The contract, measured — not read from the docs
+**Local remains active during migration.** Its PascalCase registrations are retained:
+the current session's logs prove Local `SessionStart` and `PreToolUse` execution, not
+native Copilot execution. Copilot and Local have separate hook runtimes; removing the
+Local registrations would create a protection gap before the session target changes.
 
-Taken from the installed extension
-(`extensions/copilot/dist/extension.js`) and confirmed in
-`~/Library/Application Support/Code/logs/<ts>/window1/exthost/GitHub.copilot-chat/GitHub Copilot Chat Hooks.log`
-(Linux: `~/.config/Code/logs/…`).
+The Python scripts still support Local responses during transition. They identify
+native Copilot payloads from the documented `sessionId`/`transcriptPath` fields,
+even without an event-name property. `test_hooks.py` checks both contracts and
+those exact native shapes.
 
-**Input is snake_case.** `hook_event_name`, `session_id`, `transcript_path`,
-`stop_hook_active`, `tool_name`, `tool_input`, `tool_use_id`, `cwd`.
+Keep the conduct hooks in this repo only. The ops guard must remain
+byte-identical across all eight repos. Local expands a hook once per workspace
+folder, so duplicating conduct hooks means repeated processes per event.
 
-**Output is parsed per event, and the field names are not the documented ones:**
+## Local and Copilot contracts
+
+The legacy Local harness uses PascalCase events and snake_case payloads. Its
+responses use `hookSpecificOutput` for decisions and context. Copilot uses native
+camelCase events and top-level decisions. The scripts handle both; do not delete
+one response shape to "simplify" the other.
 
 ```jsonc
-// Stop — executeStopHook reads ONLY hookSpecificOutput.decision
+// Local Stop
 {"hookSpecificOutput": {"hookEventName": "Stop", "decision": "block", "reason": "…"}}
+// Copilot agentStop
+{"decision": "block", "reason": "…"}
 
-// preToolUse
-{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow|ask|deny",
-                        "permissionDecisionReason": "…"}}
+// Local PreToolUse
+{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask"}}
+// Copilot preToolUse
+{"permissionDecision": "ask"}
 
-// SessionStart — additionalContext is the only field read
+// Local SessionStart
 {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "…"}}
+// Copilot sessionStart
+{"additionalContext": "…"}
 ```
 
-A top-level `decision` is **silently ignored** — the turn ends normally and the guard
-looks like it is working. This is the failure mode to check first.
+Native Copilot `preToolUse` sends `toolName` and `toolArgs`; the ops guard checks
+`run_in_terminal`, `execute`, `bash`, `Bash`, and `powershell` as terminal tools.
+`sessionStart` is the supported event for command-file `additionalContext`;
+`userPromptSubmitted` is not.
 
-Config is read **at request start**: a hook file created mid-turn does not run until
-the next user message.
+Local is deprecated upstream, with removal planned for February 2027. Start a
+fresh session after changing hook sources, and verify the selected harness in
+Agent Customizations → Hooks. A unit-tested response is not proof that the
+runtime invoked the hook. The Local runtime reads configuration at request start.
+Stop hooks must always exit 0; an error can force repeated continuations.
 
-A non-zero exit from `Stop` is collected as a **blocking reason**, so a crashing Stop
-hook forces a continuation forever. Every hook here catches everything and exits 0.
+**Measured runtime boundary:** this session's Local `Stop` payload has no transcript
+path, so the guard exits with no decision. Actual stop blocking and Copilot transcript
+parsing are NOT verified. `preToolUse` invocation and its `allow` response are observed;
+no actual high-impact command has been used to prove the interactive `ask` path.
+
+Official references:
+https://code.visualstudio.com/docs/agent-customization/hooks
+https://docs.github.com/en/copilot/reference/hooks-reference
 
 ## Dead guard, twice — the pattern to watch
 

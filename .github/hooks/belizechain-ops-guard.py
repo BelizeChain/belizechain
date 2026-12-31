@@ -54,28 +54,27 @@ def _extract_tool_name(payload: dict[str, Any]) -> str:
 
 
 def _collect_strings(value: Any, depth: int = 0) -> list[str]:
-    """Flatten the string leaves of a tool input, one nesting level deep."""
+    """Flatten tool-input strings with a bound on recursion and list size."""
     if isinstance(value, str):
         return [value]
-    if depth >= 2:
+    if depth >= 8:
         return []
     if isinstance(value, list):
-        return [item for entry in value for item in _collect_strings(entry, depth + 1)]
+        return [
+            item
+            for entry in value[:100]
+            for item in _collect_strings(entry, depth + 1)
+        ]
     if isinstance(value, dict):
         return [item for entry in value.values() for item in _collect_strings(entry, depth + 1)]
     return []
 
 
 def _extract_command(payload: dict[str, Any]) -> str:
-    """Return every string the tool was invoked with, for pattern matching.
-
-    VS Code Copilot sends snake_case `tool_input`; the Copilot CLI and older
-    payload shapes used camelCase variants. All of them are read here: reading
-    only the camelCase keys is what silently disabled this guard until the
-    payload format was measured (2026-12-12).
-    """
+    """Read terminal input from both Local and Copilot hook payload shapes."""
     direct_candidates: list[str] = []
-    for key in ("command", "input", "arguments", "tool_input", "toolInput"):
+    argument_keys = ("command", "input", "arguments", "tool_input", "toolInput", "toolArgs")
+    for key in argument_keys:
         direct_candidates.extend(_collect_strings(payload.get(key)))
 
     for container_key in ("toolArguments", "parameters"):
@@ -89,30 +88,29 @@ def _is_high_impact(command_text: str) -> bool:
     return any(re.search(pattern, lowered) for pattern in HIGH_IMPACT_PATTERNS)
 
 
-def _allow() -> None:
-    json.dump(
-        {
+def _is_copilot_payload(payload: dict[str, Any]) -> bool:
+    event = payload.get("hook_event_name") or payload.get("hookEventName")
+    return event == "preToolUse" or "toolArgs" in payload or "toolName" in payload
+
+
+def _emit_decision(decision: str, payload: dict[str, Any], reason: str = "") -> None:
+    output: dict[str, Any] = {"permissionDecision": decision}
+    if reason:
+        output["permissionDecisionReason"] = reason
+        output["systemMessage"] = reason
+
+    if not _is_copilot_payload(payload):
+        output = {
             "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
-                "permissionDecision": "allow"
+                "permissionDecision": decision,
+                **({"permissionDecisionReason": reason} if reason else {}),
             }
-        },
-        sys.stdout,
-    )
+        }
+        if reason:
+            output["systemMessage"] = reason
 
-
-def _ask(reason: str) -> None:
-    json.dump(
-        {
-            "systemMessage": reason,
-            "hookSpecificOutput": {
-                "hookEventName": "PreToolUse",
-                "permissionDecision": "ask",
-                "permissionDecisionReason": reason,
-            },
-        },
-        sys.stdout,
-    )
+    json.dump(output, sys.stdout)
 
 
 def main() -> int:
@@ -120,15 +118,15 @@ def main() -> int:
     tool_name = _extract_tool_name(payload)
     command_text = _extract_command(payload)
 
-    if tool_name and tool_name not in {"run_in_terminal", "execute"}:
-        _allow()
+    if tool_name and tool_name not in {"run_in_terminal", "execute", "bash", "Bash", "powershell"}:
+        _emit_decision("allow", payload)
         return 0
 
     if command_text and _is_high_impact(command_text):
-        _ask(RISK_MESSAGE)
+        _emit_decision("ask", payload, RISK_MESSAGE)
         return 0
 
-    _allow()
+    _emit_decision("allow", payload)
     return 0
 
 

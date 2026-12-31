@@ -41,11 +41,9 @@ wins by position, so a stale one overrides correct repo guidance. That is exactl
 
 **Rule: a user-level file holds conduct rules and routers. Never live project facts.**
 
-`trading.instructions.md` still has no frontmatter, so it cannot be scoped even if
-someone wants to. Project-specific files (`KANEK_AUDIT`, `WEBSITE_AUDIT`,
-`creedava-instructions`, `kaylee-cad-drafting`, `nawal_instructions`,
-`sauce_audit_guide`, `ai_audit_instructions`, `master_instructions`, `trading`) belong
-in the repo they describe, under `.github/instructions/`.
+Project-specific files belong in the repo they describe, under
+`.github/instructions/`; CAD drafting instead uses an on-demand skill. See the dated
+resolution table below for what remains at user level.
 
 ## Which copy wins — the split is deliberate
 
@@ -63,6 +61,23 @@ Not everything should be byte-identical. Measured 2026-12-12:
 
 The distinction: files that encode *repo knowledge* differ on purpose. Files that encode
 *a mechanism* (hooks) must have one definition, or they drift into different behaviour.
+
+## Tooling migration, 2026-12-27
+
+- Repo agents have unique `BelizeChain <repo>`, `<repo> Ops`, and `<repo> Review` names.
+  Review agents declare only `[read, search, web]`.
+- Copilot's single registration for conduct and ops hooks is
+  `~/.copilot/hooks/agent-conduct.json`. Redundant repository `copilot-*.json` files
+  were removed to avoid duplicate Copilot events. Local PascalCase registrations remain
+  active because this session's measured runtime is Local; the scripts support both.
+- The MarkItDown MCP uses Python 3.12 and `markitdown-mcp==0.0.1a9`; Python 3.15 cannot
+  resolve its `onnxruntime` dependency.
+- PowerShell 7.7.1 is installed and the PR-autopilot `Assert-GhReady` check passes.
+- Infra no longer recommends or configures the retired Kubernetes/Helm workflow.
+- `validate_surface.py` checks unique repo-agent names, reviewer permissions, canonical
+  ops-guard bytes, native-hook duplicate suppression, and configuration syntax.
+- Hook runtime execution still requires a fresh-session check; static tests are not
+  proof of execution. See `.github/hooks/README.md` for the residual verification gaps.
 
 ## Snapshot of the surface, 2026-12-12
 
@@ -122,7 +137,7 @@ pointer, verified byte-identical before the rewrite (one md5 across all ten).
 | `WEBSITE_AUDIT` | user | stays | generic methodology, no project |
 | `ai_audit_instructions` | user | stays | generic methodology, no project |
 | `master_instructions` | user | stays | generic, by definition |
-| `kaylee-cad-drafting` | user | stays | target dir is **not a git repo**, so there is nowhere to move it |
+| `kaylee-cad-drafting` | user | `~/.copilot/skills/kaylee-cad-drafting/` | manual-only skill; migrated 2026-12-27 |
 | `belizechain-shared` | user | stays | fallback for BelizeChain windows with no repo-local copy |
 | `universal-agent-rules` | user | stays | `applyTo: "**"` — the one authoritative copy |
 
