@@ -940,15 +940,21 @@ mod benchmarks {
             now,
             now.saturating_add(1_000u32.into()),
         );
-        // Worst case: the override actually runs `execute_action`.
+        // Worst case: the override actually runs `execute_action`, measured on
+        // the heaviest variant (`TreasurySpend`, same as `execute_emergency_proposal`
+        // and `execute_proposal`), with the treasury funded so the payout lands.
         Proposals::<T>::mutate(proposal_id, |maybe| {
             if let Some(proposal) = maybe {
-                proposal.action = Some(ProposalAction::ParameterChange {
-                    parameter: GovernanceParameter::VotingPeriod,
-                    new_value: 50_400u32,
+                proposal.action = Some(ProposalAction::TreasurySpend {
+                    recipient: proposer.clone(),
+                    amount: T::MinimumDeposit::get(),
                 });
             }
         });
+        let _ = T::Currency::make_free_balance_be(
+            &Pallet::<T>::account_id(),
+            T::MinimumDeposit::get() * 1_000u32.into(),
+        );
         activate_emergency::<T>();
         let justification: Vec<u8> = b"Immediate action required".to_vec();
 
