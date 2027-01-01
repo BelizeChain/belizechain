@@ -35,7 +35,7 @@ value inline, so the next agent can see what moved.
 
 ## 2. Live state
 
-### 2.1 Chain — verified 2027-01-01 19:05 UTC
+### 2.1 Chain — verified 2027-01-01 20:33 UTC
 
 | | |
 |---|---|
@@ -43,7 +43,7 @@ value inline, so the next agent can see what moved.
 | Genesis | `0xb2664568b41503c0661d576c08198ef3152b04ea76fee2c8a59216e88830b5ef` |
 | Runtime | **spec_version 131 live** · transaction 7. Deployed 2027-01-01; repo and chain agree |
 | Repo vs chain | ✅ repo 131 = chain 131 (2027-01-01). `transaction_version` moved 6 → 7 with 131 (new `Governance::set_proposal_action` at call index 49). Blob `6cc6e887…7827`, 1,623,252 bytes. Record: [`SPEC131_GOVERNANCE_SET_PROPOSAL_ACTION.md`](operations/SPEC131_GOVERNANCE_SET_PROPOSAL_ACTION.md) |
-| Head (2027-01-01 19:00) | **#1,247,531**, advancing |
+| Head (2027-01-01 20:33 UTC) | **#1,248,479**, advancing — 971 blocks since the 131 deploy (1,247,508), i.e. >3 full 300-slot epochs with no stall |
 | Epoch | **duration 300 slots** — unchanged across the 117 → 121 → 122 → 123 → 124 → 126 → 127 → 128 → 129 → 130 → 131 upgrades |
 | Peers | 0 (`shouldHavePeers: false` — single node, expected) |
 | Repo agreement | repo 131 = chain 131 since 2027-01-01. Spec 131 moved `transaction_version` 6 → 7, so clients must re-read metadata after that upgrade |
@@ -56,6 +56,15 @@ to +55%. Spec 130 (deployed 2026-12-31, `94098bfd…58c0`) carries them, plus th
 consensus/staking read-count corrections (`af02cd4`) and the 2026-12-27
 governance/consensus/staking audit hardening. Do not cite the `DATE: 2026-12-05` numbers
 as charged before 2026-12-31.
+
+**LandLedger + Proximity first live use — 2027-01-01.** Both pallets — plus the mesh node
+that Proximity's mesh-witness gate needs — executed for the first time on the live chain:
+`mesh.registerNode` (block 1,248,399, oracle-1 → node `0xba110001`),
+`proximity.attestPresence` (block 1,248,400, oracle-1 witnesses oracle-2 as `MeshNode`, nonce
+0, expires block 1,248,500) and `landLedger.registerProperty` (block 1,248,456, `r1T7BYVAQ…`
+→ property 0 with a `LandTitle` anchor). Consumption/revocation and the land transfer path
+are still untested live. Record:
+[`FIRST_USE_LANDLEDGER_PROXIMITY_2027-01-01.md`](operations/FIRST_USE_LANDLEDGER_PROXIMITY_2027-01-01.md)
 
 **Host outage 2026-11-09 18:06 → 20:47 UTC — the chain was never down.** The Intel
 I226-V NIC fell off the PCIe bus, isolating the host from the network for 2h 41m.

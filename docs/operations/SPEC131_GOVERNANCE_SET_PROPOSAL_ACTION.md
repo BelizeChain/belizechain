@@ -132,8 +132,10 @@ shell command line or printed). Dry run confirmed the derived keypair
 - [x] `:code` equals the submitted blob hash
 - [x] `Governance` metadata lists `set_proposal_action` at index 49
 - [x] `ECOSYSTEM_STATE.md` §2.1 updated to agreement at 131
-- [ ] blocks still being authored across **two** epoch boundaries (300 slots each ≈ 30 min)
-      — an epoch misconfiguration only shows up at a boundary
+- [x] blocks still being authored across **two** epoch boundaries (300 slots each ≈ 30 min)
+      — an epoch misconfiguration only shows up at a boundary.
+      Verified 2027-01-01 20:33 UTC: head **#1,248,479**, 971 blocks after the deploy block
+      1,247,508 (>3 full 300-slot epochs), spec 131 / tx 7, still producing at ~6 s/block
 - [ ] exercise the governance path end to end for the next upgrade:
       `submit_proposal` → `set_proposal_action(RuntimeUpgrade { code_hash })` →
       `cast_vote` → `finalize_proposal` (enactment delayed by
