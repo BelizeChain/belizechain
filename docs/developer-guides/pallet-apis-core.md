@@ -157,7 +157,7 @@ Exact value structs: see `pallets/identity/src/lib.rs`.
 > This pallet holds the **treasury** — there is no separate Treasury pallet. The national reserve
 > is `NationalTreasuryReserve`; spend proposals are `TreasurySpendProposals`.
 
-### Extrinsics (46)
+### Extrinsics (50)
 
 ```rust
 // ── Proposals & voting ───────────────────────────────────────────────
@@ -169,6 +169,7 @@ Exact value structs: see `pallets/identity/src/lib.rs`.
 22 set_proposal_priority(proposal_id: u32, priority: u8)
 37 commit_vote(proposal_id: u32, commitment: [u8; 32])          // confidential voting
 38 reveal_vote(proposal_id: u32, vote_choice_index: u8, salt: [u8; 32], conviction: u8)
+49 set_proposal_action(proposal_id: u32, action: ProposalAction<T::AccountId, BalanceOf<T>>)  // attach the execution action (proposer, before voting_start, write-once)
 
 // ── Rank / participation inputs ──────────────────────────────────────
 3  update_community_rank(account, new_rank: u32)
@@ -225,6 +226,13 @@ Exact value structs: see `pallets/identity/src/lib.rs`.
 45 ratify_runtime_upgrade(code_hash: [u8; 32])
 41 ratify_constitutional_proposal(proposal_id: u32)
 40 generate_exit_proof()
+
+// ── Conviction locks ─────────────────────────────────────────────────
+46 unlock_conviction()
+
+// ── Monetary authority (two-seat co-signature) ───────────────────────
+47 propose_monetary_authority(authority: T::AccountId)
+48 approve_monetary_authority(authority: T::AccountId)
 ```
 
 > **Corrections:** there is no `propose`, no `vote`, and no `execute_proposal(ProposalIndex)`
@@ -270,7 +278,9 @@ Exact value structs: see `pallets/governance/src/lib.rs`.
 `ProposalEmergencyOverride`, `ChainParameterUpdated`, `CouncilTermAutoExpired`,
 `TermExpiryOverflow`, `ProposalEnqueued`, `LargeHolderParticipationPenalty`,
 `QuarterlyParticipationReset`, `ExitProofGenerated`, `ConstitutionalRatificationCast`,
-`ConstitutionalRatificationComplete`, `ParameterLocked`, `ParameterUnlocked`
+`ConstitutionalRatificationComplete`, `ParameterLocked`, `ParameterUnlocked`,
+`ConvictionBondReserved`, `ConvictionBondReleased`, `MonetaryAuthorityProposed`,
+`MonetaryAuthoritySet`, `ProposalActionSet`
 
 > Weights: `pallets/governance/src/weights.rs`
 > (`./scripts/bench_weights.sh pallet_belize_governance`).
