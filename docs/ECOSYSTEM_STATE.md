@@ -35,18 +35,18 @@ value inline, so the next agent can see what moved.
 
 ## 2. Live state
 
-### 2.1 Chain — verified 2026-12-31 23:43 UTC
+### 2.1 Chain — verified 2027-01-01 19:05 UTC
 
 | | |
 |---|---|
 | Chain name | **Jade** (Chain D) |
 | Genesis | `0xb2664568b41503c0661d576c08198ef3152b04ea76fee2c8a59216e88830b5ef` |
-| Runtime | **spec_version 130 live** · transaction 6. Deployed 2026-12-31; repo and chain agree |
-| Repo vs chain | ✅ repo 130 = chain 130 (2026-12-31). `transaction_version` unchanged at 6 (it moved 5 → 6 with 129). Blob `94098bfd…58c0`, 1,625,636 bytes. Record: [`SPEC130_WEIGHTS_HARDENING_UPGRADE.md`](operations/SPEC130_WEIGHTS_HARDENING_UPGRADE.md) |
-| Head (2026-12-31 23:43) | **#1,235,974**, advancing |
-| Epoch | **duration 300 slots** — unchanged across the 117 → 121 → 122 → 123 → 124 → 126 → 127 → 128 → 129 → 130 upgrades |
+| Runtime | **spec_version 131 live** · transaction 7. Deployed 2027-01-01; repo and chain agree |
+| Repo vs chain | ✅ repo 131 = chain 131 (2027-01-01). `transaction_version` moved 6 → 7 with 131 (new `Governance::set_proposal_action` at call index 49). Blob `6cc6e887…7827`, 1,623,252 bytes. Record: [`SPEC131_GOVERNANCE_SET_PROPOSAL_ACTION.md`](operations/SPEC131_GOVERNANCE_SET_PROPOSAL_ACTION.md) |
+| Head (2027-01-01 19:00) | **#1,247,531**, advancing |
+| Epoch | **duration 300 slots** — unchanged across the 117 → 121 → 122 → 123 → 124 → 126 → 127 → 128 → 129 → 130 → 131 upgrades |
 | Peers | 0 (`shouldHavePeers: false` — single node, expected) |
-| Repo agreement | repo 130 = chain 130 since 2026-12-31. Spec 129 moved `transaction_version` 5 → 6, so clients must re-read metadata after that upgrade |
+| Repo agreement | repo 131 = chain 131 since 2027-01-01. Spec 131 moved `transaction_version` 6 → 7, so clients must re-read metadata after that upgrade |
 
 **✅ RESOLVED 2026-12-31 — the re-measured weights are live as spec 130.** Six pallets
 carried re-measured weights committed in `96365c2` (economy, governance, identity,
@@ -1456,6 +1456,16 @@ Security tab, or `gh auth refresh -s security_events`.
 - Upgrades are applied as a hot `sudo.sudo(System::set_code)` — **never** a regenerated
   spec (`testnet-spec.json` is gitignored and pins genesis). Rollback blob hashes live in
   `docs/operations/CEIBA_OPERATIONS_RUNBOOK.md`.
+- **Spec 131 deployed 2027-01-01 18:56:48 UTC (block 1,247,508)** — new
+  `Governance::set_proposal_action` (call index 49) so an approved proposal can be
+  given an action and executed at all (`execute_proposal` always failed
+  `NoActionDefined`, and the runtime-upgrade chain behind it was unreachable from
+  extrinsics). `spec_version` 130 → 131, `transaction_version` 6 → 7; no storage
+  change. Governance weights re-measured on Ceiba 2027-01-01 (adds
+  `set_proposal_action`, drops the `emergency_override_proposal` AMENDMENT after
+  its benchmark moved to the `TreasurySpend` worst case). Rollback blob = spec 130
+  `94098bfd…58c0`. Record:
+  [`SPEC131_GOVERNANCE_SET_PROPOSAL_ACTION.md`](operations/SPEC131_GOVERNANCE_SET_PROPOSAL_ACTION.md).
 - **Spec 130 deployed 2026-12-31** (weights + hardening, tx stays 6; rollback blob = spec 129
   `4e65aa3a…81b5`). Record: [`SPEC130_WEIGHTS_HARDENING_UPGRADE.md`](operations/SPEC130_WEIGHTS_HARDENING_UPGRADE.md).
 - **Current node image: `belizechain/ceiba-node:ac61adc-spec126-20261111`** — verified at
