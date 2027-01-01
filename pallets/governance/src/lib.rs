@@ -428,7 +428,18 @@ impl ParticipationTier {
 ///     metadata: None,
 /// };
 /// ```
-#[derive(Encode, Decode, Clone, Copy, PartialEq, Eq, Debug, TypeInfo, MaxEncodedLen)]
+#[derive(
+    Encode,
+    Decode,
+    codec::DecodeWithMemTracking,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Debug,
+    TypeInfo,
+    MaxEncodedLen,
+)]
 pub enum Department {
     /// Ministry of Finance - Economic management and fiscal policy
     ///
@@ -1474,7 +1485,21 @@ pub mod pallet {
     }
 
     /// Executable actions for approved proposals (Phase 5)
-    #[derive(Encode, Decode, Clone, PartialEq, Eq, Debug, TypeInfo, MaxEncodedLen)]
+    // `DecodeWithMemTracking` is required because `ProposalAction` is an argument
+    // of `set_proposal_action`, and every `Call` variant argument must satisfy it
+    // under the current SDK. The local member enums below carry it for the same
+    // reason (a nested type must satisfy the derive's bound).
+    #[derive(
+        Encode,
+        Decode,
+        codec::DecodeWithMemTracking,
+        Clone,
+        PartialEq,
+        Eq,
+        Debug,
+        TypeInfo,
+        MaxEncodedLen,
+    )]
     pub enum ProposalAction<AccountId, Balance> {
         /// Transfer funds from treasury
         TreasurySpend {
@@ -1500,7 +1525,18 @@ pub mod pallet {
     }
 
     /// Governance parameters that can be changed via proposals (Phase 5)
-    #[derive(Encode, Decode, Clone, Copy, PartialEq, Eq, Debug, TypeInfo, MaxEncodedLen)]
+    #[derive(
+        Encode,
+        Decode,
+        codec::DecodeWithMemTracking,
+        Clone,
+        Copy,
+        PartialEq,
+        Eq,
+        Debug,
+        TypeInfo,
+        MaxEncodedLen,
+    )]
     pub enum GovernanceParameter {
         /// Duration of voting period in blocks
         VotingPeriod,
@@ -1517,7 +1553,18 @@ pub mod pallet {
     }
 
     /// Emergency action types (Phase 5)
-    #[derive(Encode, Decode, Clone, Copy, PartialEq, Eq, Debug, TypeInfo, MaxEncodedLen)]
+    #[derive(
+        Encode,
+        Decode,
+        codec::DecodeWithMemTracking,
+        Clone,
+        Copy,
+        PartialEq,
+        Eq,
+        Debug,
+        TypeInfo,
+        MaxEncodedLen,
+    )]
     pub enum EmergencyActionType {
         /// Activate emergency mode
         ActivateEmergency,
