@@ -898,4 +898,10 @@ impl<T: frame_system::Config> super::WeightInfo for SubstrateWeight<T> {
 			.saturating_add(T::DbWeight::get().reads(1_u64))
 			.saturating_add(T::DbWeight::get().writes(1_u64))
 	}
+        // Placeholder pending regeneration by scripts/bench_weights.sh.
+        fn set_proposal_action() -> Weight {
+                Weight::from_parts(37_500_000, 3533)
+                        .saturating_add(T::DbWeight::get().reads(2_u64))
+                        .saturating_add(T::DbWeight::get().writes(1_u64))
+        }
 }

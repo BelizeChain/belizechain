@@ -1503,6 +1503,180 @@ fn amend_proposal_wrong_author_fails() {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// set_proposal_action
+// ─────────────────────────────────────────────────────────────────────────────
+
+fn sample_action() -> crate::ProposalAction<u64, u128> {
+    crate::ProposalAction::ParameterChange {
+        parameter: crate::GovernanceParameter::VotingPeriod,
+        new_value: 7_200,
+    }
+}
+
+#[test]
+fn set_proposal_action_works() {
+    new_test_ext().execute_with(|| {
+        let id = submit_standard_proposal(1);
+        let action = sample_action();
+
+        assert_ok!(BelizeGovernance::set_proposal_action(
+            RuntimeOrigin::signed(1),
+            id,
+            action.clone(),
+        ));
+
+        assert_eq!(
+            BelizeGovernance::proposals(id).unwrap().action,
+            Some(action)
+        );
+        assert_eq!(
+            last_event(),
+            RuntimeEvent::BelizeGovernance(Event::ProposalActionSet {
+                proposal_id: id,
+                proposer: 1,
+            })
+        );
+    });
+}
+
+#[test]
+fn set_proposal_action_wrong_author_fails() {
+    new_test_ext().execute_with(|| {
+        let id = submit_standard_proposal(1);
+        assert_noop!(
+            BelizeGovernance::set_proposal_action(RuntimeOrigin::signed(2), id, sample_action()),
+            Error::<Test>::NotProposalAuthor
+        );
+    });
+}
+
+#[test]
+fn set_proposal_action_after_voting_starts_fails() {
+    new_test_ext().execute_with(|| {
+        let id = submit_standard_proposal(1);
+        let voting_start = BelizeGovernance::proposals(id).unwrap().voting_start;
+        run_to_block(voting_start);
+
+        assert_noop!(
+            BelizeGovernance::set_proposal_action(RuntimeOrigin::signed(1), id, sample_action()),
+            Error::<Test>::CannotAmendAfterVoting
+        );
+    });
+}
+
+#[test]
+fn set_proposal_action_is_write_once() {
+    new_test_ext().execute_with(|| {
+        let id = submit_standard_proposal(1);
+        let first = sample_action();
+        assert_ok!(BelizeGovernance::set_proposal_action(
+            RuntimeOrigin::signed(1),
+            id,
+            first.clone(),
+        ));
+
+        let second = crate::ProposalAction::ParameterChange {
+            parameter: crate::GovernanceParameter::LaunchPeriod,
+            new_value: 4_800,
+        };
+        assert_noop!(
+            BelizeGovernance::set_proposal_action(RuntimeOrigin::signed(1), id, second),
+            Error::<Test>::ProposalActionAlreadySet
+        );
+        assert_eq!(BelizeGovernance::proposals(id).unwrap().action, Some(first));
+    });
+}
+
+#[test]
+fn set_proposal_action_unknown_proposal_fails() {
+    new_test_ext().execute_with(|| {
+        assert_noop!(
+            BelizeGovernance::set_proposal_action(RuntimeOrigin::signed(1), 99, sample_action()),
+            Error::<Test>::ProposalNotFound
+        );
+    });
+}
+
+/// The gap `set_proposal_action` closes: `submit_proposal` stored `action: None`
+/// and nothing wrote it, so an approved proposal always failed
+/// `execute_proposal` with `NoActionDefined` and `execute_runtime_upgrade` — the
+/// only writer of `PendingRuntimeUpgrade` — was unreachable from extrinsics.
+/// Drive the whole runtime-upgrade pipeline through extrinsics only.
+#[test]
+fn runtime_upgrade_pipeline_reachable_through_extrinsics() {
+    new_test_ext().execute_with(|| {
+        let code = b"spec-131-governance-gated runtime wasm".to_vec();
+        let hash = sp_io::hashing::blake2_256(&code);
+        let code_hash: frame_support::BoundedVec<u8, frame_support::traits::ConstU32<32>> =
+            hash.to_vec().try_into().unwrap();
+
+        let id = submit_standard_proposal(1);
+        assert_ok!(BelizeGovernance::set_proposal_action(
+            RuntimeOrigin::signed(1),
+            id,
+            crate::ProposalAction::RuntimeUpgrade { code_hash },
+        ));
+
+        let proposal = BelizeGovernance::proposals(id).unwrap();
+        run_to_block(proposal.voting_start + 1);
+        assert_ok!(BelizeGovernance::cast_vote(
+            RuntimeOrigin::signed(1),
+            id,
+            0,
+            1
+        ));
+        assert_ok!(BelizeGovernance::cast_vote(
+            RuntimeOrigin::signed(2),
+            id,
+            0,
+            1
+        ));
+        assert_ok!(BelizeGovernance::cast_vote(
+            RuntimeOrigin::signed(3),
+            id,
+            1,
+            1
+        ));
+
+        run_to_block(proposal.voting_end + 1);
+        assert_ok!(BelizeGovernance::finalize_proposal(
+            RuntimeOrigin::signed(1),
+            id
+        ));
+
+        let finalized = BelizeGovernance::proposals(id).unwrap();
+        assert_eq!(finalized.status, crate::ProposalStatus::Approved);
+
+        // Runtime upgrades wait out `RuntimeUpgradeMinTimelock` (200 in the
+        // mock), not the shorter Economic enactment period (100).
+        let enact_at = crate::ProposalEnactmentBlock::<Test>::get(id).unwrap();
+        assert_eq!(enact_at, finalized.voting_end + 1 + 200);
+
+        run_to_block(enact_at);
+        assert_ok!(BelizeGovernance::execute_proposal(
+            RuntimeOrigin::signed(1),
+            id
+        ));
+        assert_eq!(crate::PendingRuntimeUpgrade::<Test>::get(), Some(hash));
+
+        // One ratifier from each house: 1 is technical, 3 is governance.
+        assert_ok!(BelizeGovernance::ratify_runtime_upgrade(
+            RuntimeOrigin::signed(1),
+            hash
+        ));
+        assert_ok!(BelizeGovernance::ratify_runtime_upgrade(
+            RuntimeOrigin::signed(3),
+            hash
+        ));
+        assert_ok!(BelizeGovernance::apply_pending_runtime_upgrade(
+            RuntimeOrigin::signed(5),
+            code
+        ));
+        assert_eq!(crate::PendingRuntimeUpgrade::<Test>::get(), None);
+    });
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // claim_participation_reward
 // ─────────────────────────────────────────────────────────────────────────────
 

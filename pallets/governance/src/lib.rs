@@ -3180,6 +3180,12 @@ pub mod pallet {
             fsc: T::AccountId,
             central_bank: T::AccountId,
         },
+
+        /// The proposer attached the execution action to a proposal.
+        ProposalActionSet {
+            proposal_id: u32,
+            proposer: T::AccountId,
+        },
     }
 
     #[pallet::error]
@@ -3520,6 +3526,12 @@ pub mod pallet {
         /// Proposal has already been finalized (or is otherwise outside the
         /// Pending/Voting state) and cannot be finalized again.
         ProposalAlreadyFinalized,
+
+        /// The proposal already has an execution action and cannot be given another.
+        ///
+        /// Only an unset action can be filled in; a different action means a new
+        /// proposal, not an edit.
+        ProposalActionAlreadySet,
     }
 
     #[pallet::call]
@@ -7452,6 +7464,54 @@ pub mod pallet {
             });
             Ok(())
         }
+
+        /// Attach the execution action to a proposal before voting starts.
+        ///
+        /// `submit_proposal` records the proposal with `action: None`, and nothing
+        /// else writes that field. Without this call an approved proposal fails in
+        /// `execute_proposal` with `NoActionDefined`, and the runtime-upgrade chain
+        /// (`execute_runtime_upgrade` → `PendingRuntimeUpgrade` →
+        /// `ratify_runtime_upgrade` → `apply_pending_runtime_upgrade`) cannot be
+        /// reached through extrinsics at all.
+        ///
+        /// Same gate as `amend_proposal`: signed proposer only, before
+        /// `voting_start`, so an electorate never votes on an action that can still
+        /// be swapped. The action is write-once — a second call is rejected rather
+        /// than overwriting the first.
+        #[pallet::call_index(49)]
+        #[pallet::weight(T::WeightInfo::set_proposal_action())]
+        pub fn set_proposal_action(
+            origin: OriginFor<T>,
+            proposal_id: u32,
+            action: ProposalAction<T::AccountId, BalanceOf<T>>,
+        ) -> DispatchResult {
+            let proposer = ensure_signed(origin)?;
+
+            let mut proposal =
+                Proposals::<T>::get(proposal_id).ok_or(Error::<T>::ProposalNotFound)?;
+
+            ensure!(proposal.proposer == proposer, Error::<T>::NotProposalAuthor);
+
+            let current_block = frame_system::Pallet::<T>::block_number();
+            ensure!(
+                current_block < proposal.voting_start,
+                Error::<T>::CannotAmendAfterVoting
+            );
+
+            ensure!(
+                proposal.action.is_none(),
+                Error::<T>::ProposalActionAlreadySet
+            );
+
+            proposal.action = Some(action);
+            Proposals::<T>::insert(proposal_id, proposal);
+
+            Self::deposit_event(Event::ProposalActionSet {
+                proposal_id,
+                proposer,
+            });
+            Ok(())
+        }
     }
 
     impl<T: Config> Pallet<T> {
@@ -8255,6 +8315,7 @@ pub trait WeightInfo {
     fn unlock_chain_parameter() -> Weight;
     fn veto_emergency() -> Weight;
     fn unlock_conviction() -> Weight;
+    fn set_proposal_action() -> Weight;
 }
 
 /// Database-weight fallback for the [`WeightInfo for ()`] implementation.
@@ -8477,6 +8538,11 @@ impl WeightInfo for () {
         Weight::from_parts(20_000_000, 3515)
             .saturating_add(fallback_db().reads(1))
             .saturating_add(fallback_db().writes(2))
+    }
+    fn set_proposal_action() -> Weight {
+        Weight::from_parts(30_000_000, 1024)
+            .saturating_add(fallback_db().reads(2))
+            .saturating_add(fallback_db().writes(1))
     }
 }
 

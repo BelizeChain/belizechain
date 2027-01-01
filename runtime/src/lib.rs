@@ -997,7 +997,24 @@ pub const VERSION: RuntimeVersion = RuntimeVersion {
     //
     //   No storage layout change, no new pallet, no call-index change, and
     //   `transaction_version` stays at 6: every change is logic or weights.
-    spec_version: 130,
+    //
+    //   131: `Governance::set_proposal_action` (call index 49, appended after
+    //   `approve_monetary_authority`).
+    //
+    //   `submit_proposal` stores `action: None` and no extrinsic wrote that field,
+    //   so every approved proposal failed `execute_proposal` with
+    //   `NoActionDefined`, and the runtime-upgrade chain written around it
+    //   (`execute_runtime_upgrade` → `PendingRuntimeUpgrade` →
+    //   `ratify_runtime_upgrade` → `apply_pending_runtime_upgrade`) could not be
+    //   reached from an extrinsic. The new call lets the proposer attach the
+    //   action before `voting_start`, on the same gate as `amend_proposal`, and
+    //   only when no action is set yet.
+    //
+    //   Additive: no storage layout change, no changed encoding of existing
+    //   calls. `transaction_version` moves 6 → 7 because the extrinsic set grew.
+    //   Weights for the new call are regenerated from `pallet_belize_governance`'s
+    //   benchmark run.
+    spec_version: 131,
     impl_version: 1,
     apis: RUNTIME_API_VERSIONS,
     // Adding call indices to a live pallet is additive, but the version
@@ -1021,7 +1038,13 @@ pub const VERSION: RuntimeVersion = RuntimeVersion {
     //
     // Bumped to 5 for 128: `Community::attest_education_completion` (15) was
     // appended after the previous maximum (14).
-    transaction_version: 6,
+    //
+    // Bumped to 6 for 129, which added a new pallet and a new identity call.
+    //
+    // Bumped to 7 for 131: `Governance::set_proposal_action` (49) was appended
+    // after the previous maximum (48). Additive, so existing call encoding still
+    // decodes; the bump advertises that the extrinsic set changed.
+    transaction_version: 7,
     system_version: 1,
 };
 

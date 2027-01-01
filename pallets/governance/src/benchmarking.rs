@@ -520,6 +520,29 @@ mod benchmarks {
     }
 
     #[benchmark]
+    fn set_proposal_action() {
+        let proposer = eligible_caller::<T>("proposer", 0);
+        let now = frame_system::Pallet::<T>::block_number();
+        let proposal_id = seed_proposal::<T>(
+            &proposer,
+            ProposalType::Economic,
+            ProposalStatus::Pending,
+            now.saturating_add(10u32.into()),
+            now.saturating_add(1_000u32.into()),
+        );
+
+        // Worst-case action encoding: the largest `ProposalAction` variant is
+        // `DepartmentAction` with a full 1 KiB `call_data` payload.
+        let action = ProposalAction::DepartmentAction {
+            department: Department::Finance,
+            call_data: BoundedVec::truncate_from(sp_std::vec![0u8; 1024]),
+        };
+
+        #[extrinsic_call]
+        _(RawOrigin::Signed(proposer), proposal_id, action);
+    }
+
+    #[benchmark]
     fn claim_participation_reward() {
         let caller = eligible_caller::<T>("voter", 0);
         let start = frame_system::Pallet::<T>::block_number();
