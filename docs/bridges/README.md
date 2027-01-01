@@ -140,12 +140,15 @@ happened on the far side. It was declared but never written before, so `Finalize
 beyond our own bookkeeping. Only a registered bridge validator holding KYC Level 3 that is not
 sanctioned may record it.
 
-The missing piece is therefore **the observation and the foreign call**, not the accounting. Both
-are now code-complete but not deployed: nothing has called `deliverMessage` or `deliverValue` on
-any chain, so no log exists for the adapter to find, so on a live chain `external_confirmation`
-stays empty. Calling it a transport today would still be false: what exists is a signed,
-KYC-gated, fee-charged record of intent, a gated way to close it, and an adapter that can verify
-closure once a counterparty is deployed.
+The missing piece is therefore **the observation and the foreign call**, not the accounting. On
+2027-01-01 that path ran end to end for the first time — against a local Hardhat EVM, not a
+public chain. Bridge transaction 1 (`LockAndMint`, 99.2 DALLA, `Finalized`) was delivered with
+`deliverValue` (3-of-3 secp256k1 signatures over the value digest, minted as `wDALLA`) in
+`0xee21c8d6…bb36`, and oracle-1 then recorded that hash on the live chain with
+`confirm_external_delivery` (block 1,247,945). `external_confirmation` on tx 1 went from empty
+to that hash. Details, addresses and what is still missing:
+`docs/bridges/RELAYER_SCOPE.md` → “First end-to-end delivery”. No public foreign chain has
+the receiver yet, so a relayer configured for a real network still confirms nothing.
 
 ---
 
@@ -159,11 +162,11 @@ closure once a counterparty is deployed.
 | Liquidity pools, escrow, disputes | **Built** |
 | Outbound message recording | **Built** |
 | Outbound delivery ack (call index 12) | **Built**, gated to KYC-3 bridge validators |
-| Foreign-chain observation | **Built, undeployed** — `evm` adapter verifies receiver logs; `null` is the default |
-| Foreign-chain submission | **Built, undeployed** — EIP-1559 signer + `deliverMessage` encoder |
+| Foreign-chain observation | **Built, exercised on a local Hardhat EVM** (2027-01-01); `null` is the default |
+| Foreign-chain submission | **Built, exercised on a local Hardhat EVM** (2027-01-01) — EIP-1559 signer + `deliverMessage` / `deliverValue` encoders |
 | Inbound unlock submission | **Built but unstaffed** — no inbound relayer path |
 | Bridge worker in `infra/` | **Exists** — `relayer`, observe-only by default, `null` or `evm` adapter |
-| Deployed counterparty on any foreign chain | **Does not exist** — M-of-N receiver compiles, never deployed |
+| Deployed counterparty on any foreign chain | **Local Hardhat EVM only** (2027-01-01) — never deployed to a public chain |
 | Trustless (light-client) verification | **Blocked** — needs `pallet-beefy` + `pallet-beefy-mmr` in the runtime |
 
 ---

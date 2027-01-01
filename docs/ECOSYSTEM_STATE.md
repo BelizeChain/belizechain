@@ -743,6 +743,15 @@ real relayer is `docs/bridges/RELAYER_SCOPE.md`. Summary:
   `infra/relayer/scripts/check-validator-sets.mjs` compares the two sets and exits non-zero on
   drift. This makes drift **visible**; it does not prevent it. Preventing it needs
   `pallet_beefy` + `pallet_beefy_mmr`, neither of which is in `construct_runtime!`.
+- **First end-to-end delivery, 2027-01-01 (local EVM only).** All three bridge validators
+  (oracle-1/2/3, KYC L3) recorded `set_evm_address`; `BelizeBridgeReceiver` deployed on a local
+  Hardhat EVM (chain 31337, `0x5fbdb231…0aa3`, threshold 3, `BELIZE_GENESIS` = live genesis) with
+  `BelizeWrappedToken` wDALLA wired as asset 0 (`0xe7f1725e…0512`). Live `Finalized` bridge tx 1
+  (`LockAndMint`, 99.2 DALLA) was delivered with `deliverValue` (`0xee21c8d6…bb36`, minted
+  99,200,000,000,000 wDALLA to the target address) and `confirm_external_delivery(1, 0xee21…)` was
+  then submitted on the live chain (block 1,247,945), so `external_confirmation` is set where it was
+  `None`. `check-validator-sets.mjs` → ALIGNED. The counterparty is a local Hardhat node — not a
+  public network, no inbound path. Details: `docs/bridges/RELAYER_SCOPE.md`.
 - ⚠️ **A regeneration deletes a hand-written AMENDMENT block.** `scripts/bench_weights.sh`
   writes `--output` **wholesale**, so anything a human added to `weights.rs` is gone with no
   warning. This is the bug already hit on `belizex`, whose block was silently overwritten.
