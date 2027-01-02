@@ -16,7 +16,7 @@ Before becoming a validator:
 - [ ] [Node installed](installation.md) and fully synced
 - [ ] [Configuration](configuration.md) optimized
 - [ ] Minimum stake: **1,000 DALLA** (`pallet_belize_staking::MIN_VALIDATOR_STAKE`)
-- [ ] **BelizeID KYC Level 3 (Enhanced)** — `join_validators` rejects anything lower
+- [ ] **BelizeID KYC Level 2 (Verified) or higher** — `join_validators` rejects anything lower (`meets_validator_kyc` → `meets_kyc_requirement(…, 2)`, satisfied by an Identity attestation or an Oracle KYC record). Proven live 2026-12-05: the reef validator account joined on L2
 - [ ] Not on the sanctions list
 - [ ] Server requirements met (see [requirements](requirements.md))
 - [ ] Understanding of validator responsibilities
@@ -64,7 +64,7 @@ sudo systemctl stop belizechain
 # Edit service file to add --validator flag
 sudo systemctl start belizechain
 
-# 4. Join the validator set (requires KYC Level 3)
+# 4. Join the validator set (requires KYC Level 2 or higher)
 # See "Join Validators" section below
 
 # 5. Set session keys
@@ -282,7 +282,7 @@ curl -H "Content-Type: application/json" \
 > There is **no `staking.bond` / `staking.validate` and no controller account or
 > commission** on BelizeChain. Staking is PoUW-specific: a single
 > `Staking.join_validators` call stakes your DALLA *and* enters the validator
-> set. The account must hold **BelizeID KYC Level 3** and must not be sanctioned.
+> set. The account must hold **BelizeID KYC Level 2 (Verified) or higher** and must not be sanctioned.
 
 **Using Polkadot.js Apps**:
 
@@ -676,7 +676,7 @@ See [Monitoring Guide](monitoring.md) for setup.
 
 **Possible causes**:
 1. Stake below the 1,000 DALLA minimum (the `join_validators` call would have failed)
-2. KYC below Level 3, or the account is on the sanctions list
+2. KYC below Level 2, or the account is on the sanctions list
 3. Node offline, not synced, or not in `--validator` mode
 4. Session keys not registered — you are in `Staking.Validators` but absent from
    `Session.Validators`, because `pallet_session` drops validators with no
@@ -764,7 +764,7 @@ curl -s https://testnet.belizechain.org/api/nawal/validators/r1Wm6WgKeFpYHgngPgE
 - [ ] Node synced to latest block
 - [ ] Validator mode enabled (`--validator` flag)
 - [ ] Session keys generated and set
-- [ ] BelizeID KYC Level 3 verified
+- [ ] BelizeID KYC Level 2 (Verified) or higher
 - [ ] Minimum 1,000 DALLA staked via `staking.joinValidators`
 - [ ] Stake buffer for slashing protection (+5% recommended)
 

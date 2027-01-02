@@ -786,7 +786,7 @@ pub mod pallet {
                 );
             }
 
-            // Verify validator meets KYC requirements (Level 3 - Enhanced verification required)
+            // Verify validator meets the runtime's KYC requirement
             ensure!(
                 T::Identity::meets_validator_kyc(&who),
                 Error::<T>::ValidatorKycInsufficient
