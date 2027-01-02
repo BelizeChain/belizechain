@@ -43,7 +43,7 @@ value inline, so the next agent can see what moved.
 | Genesis | `0xb2664568b41503c0661d576c08198ef3152b04ea76fee2c8a59216e88830b5ef` |
 | Runtime | **spec_version 131 live** · transaction 7. Deployed 2027-01-01; repo and chain agree |
 | Repo vs chain | ✅ repo 131 = chain 131 (2027-01-01). `transaction_version` moved 6 → 7 with 131 (new `Governance::set_proposal_action` at call index 49). Blob `6cc6e887…7827`, 1,623,252 bytes. Record: [`SPEC131_GOVERNANCE_SET_PROPOSAL_ACTION.md`](operations/SPEC131_GOVERNANCE_SET_PROPOSAL_ACTION.md) |
-| Head (2027-01-01 20:33 UTC) | **#1,248,479**, advancing — 971 blocks since the 131 deploy (1,247,508), i.e. >3 full 300-slot epochs with no stall |
+| Head (2027-01-02 03:16 UTC) | **#1,252,503**, advancing — 4,995 blocks since the 131 deploy (1,247,508), i.e. >16 full 300-slot epochs with no stall |
 | Epoch | **duration 300 slots** — unchanged across the 117 → 121 → 122 → 123 → 124 → 126 → 127 → 128 → 129 → 130 → 131 upgrades |
 | Peers | 0 (`shouldHavePeers: false` — single node, expected) |
 | Repo agreement | repo 131 = chain 131 since 2027-01-01. Spec 131 moved `transaction_version` 6 → 7, so clients must re-read metadata after that upgrade |
@@ -65,6 +65,20 @@ that Proximity's mesh-witness gate needs — executed for the first time on the 
 → property 0 with a `LandTitle` anchor). Consumption/revocation and the land transfer path
 are still untested live. Record:
 [`FIRST_USE_LANDLEDGER_PROXIMITY_2027-01-01.md`](operations/FIRST_USE_LANDLEDGER_PROXIMITY_2027-01-01.md)
+
+**BelizeX limit orders + WUSDC first live use — 2027-01-01.** `BelizeX.NextOrderId` moved
+0 → 2 and `OrderBook` / `WusdcBalances` went from empty to live: two `issue_wusdc` motions
+through the real `PairListingOrigin` gate (TechnicalCouncil 4/7 ayes — 100 WUSDC to oracle-1
+at blocks 1,248,542 / 1,248,549; 10,000 WUSDC to the market maker at 1,252,487 / 1,252,492),
+the first two limit orders (`placeLimitOrder`, blocks 1,252,462 and 1,252,463: sell 100 WUSDC @
+2.0 bBZD, buy 20 @ 2.1 → filled at the maker price 2.0 for 20 WUSDC / 40 bBZD, ask 0 resting
+with 80 escrowed), and `addLiquidity(3, 1, 10_000e12, 20_000e12)` at block 1,252,500 which
+took the `WUSDC/bBZD` pair `(3,1)` to reserves 10,010 WUSDC / 20,020 bBZD, total LP
+5,482,702,225. The pre-existing `10 / 20` base reserve was never backed by a WUSDC balance
+(none existed) — a 10 WUSDC reserve/balance gap remains in the pool. `burn_wusdc`,
+`cancel_order`, expiry purge, the guarded AMM `execute_trade`/multihop on `(3,1)` and
+`remove_liquidity` are still untested live. Record:
+[`FIRST_USE_BELIZEX_LIMIT_ORDER_WUSDC_2027-01-01.md`](operations/FIRST_USE_BELIZEX_LIMIT_ORDER_WUSDC_2027-01-01.md)
 
 **Host outage 2026-11-09 18:06 → 20:47 UTC — the chain was never down.** The Intel
 I226-V NIC fell off the PCIe bus, isolating the host from the network for 2h 41m.
